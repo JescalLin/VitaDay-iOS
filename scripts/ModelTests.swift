@@ -424,6 +424,24 @@ import Foundation
         precondition(HealthReports.difference(">60", comparedTo: "50") == nil)
         precondition(HealthReports.difference("50", comparedTo: "50 歲") == nil)
         precondition(HealthReports.difference("陰性", comparedTo: nil) == nil)
+        let items = Dictionary(uniqueKeysWithValues: copy.items.map { ($0.id, $0) })
+        func outside(_ itemID: String, _ value: String?) -> Bool {
+            let item = items[itemID]!
+            return item.reference?.isOutside(value, unit: item.unit) == true
+        }
+        precondition(items["d-bil"]?.reference?.label(unit: "mg/dL") == "0.0–0.4 mg/dL")
+        precondition(!outside("d-bil", "0.4") && outside("d-bil", "0.41 mg/dL"))
+        precondition(!outside("t-bil", "1.2") && outside("t-bil", "0.19"))
+        precondition(!outside("hba1c", "５.６％") && outside("hba1c", "5.7%"))
+        precondition(outside("tg", "150") && !outside("tg", "<150"))
+        precondition(!outside("afp", "7.0") && outside("afp", ">7.0"))
+        precondition(outside("egfr", "≤60") && !outside("egfr", ">60") && !outside("egfr", ">=60"))
+        precondition(!outside("ca19-9", "<2.00") && outside("ca19-9", "≥27.0"))
+        precondition(!outside("cea", "5.5") && outside("cea", "6.6"))
+        precondition(outside("urine-protein", "2＋") && !outside("urine-protein", "陰性"))
+        precondition(outside("urine-color", "Red") && !outside("urine-color", "淡黃色"))
+        precondition(outside("pc-ratio", "150") && !outside("pc-ratio", "Normal"))
+        precondition(!outside("t-bil", "未檢查") && !outside("t-bil", nil) && items[custom.id]?.reference == nil)
         copy.setResult(" ", itemID: custom.id, year: 2024)
         precondition(copy.results[2024] == nil && copy.results[2026]?[custom.id] == "1.10")
         copy.setResult("3", itemID: "unknown-id", year: 2024)
@@ -446,13 +464,20 @@ import Foundation
         let unchanged = try backups.snapshots()
         precondition(unchanged.map(\.day) == [Plan.key(start)])
 
-        plan.hydration.dailyGoal = 1_800
+        let custom = HealthReportItem(id: "backup-item", category: "健檢", name: "自訂指標", unit: "分")
+        plan.healthReports.customItems.append(custom)
+        plan.healthReports.setResult("7", itemID: custom.id, year: 2024)
+        plan.healthReports.setResult("0.5", itemID: "d-bil", year: 2024)
         let edited = try encoder.encode(plan)
         try backups.record(edited, on: start)
         let sameDay = try backups.snapshots()
         precondition(sameDay.count == 1)
         let copy = try JSONDecoder().decode(Plan.self, from: backups.contents(of: sameDay[0]))
-        precondition(copy.isValid && copy.hydration.dailyGoal == 1_800)
+        precondition(copy.isValid && copy.healthReports.customItems.first?.name == custom.name)
+        let results = copy.healthReports.results[2024]
+        let bilirubin = copy.healthReports.items.first { $0.id == "d-bil" }!
+        precondition(results?[custom.id] == "7" && results?[bilirubin.id] == "0.5")
+        precondition(bilirubin.reference?.isOutside(results?[bilirubin.id], unit: bilirubin.unit) == true)
         try backups.preserveBeforeReplacement(edited)
 
         for offset in 1...PlanBackups.dailyLimit {

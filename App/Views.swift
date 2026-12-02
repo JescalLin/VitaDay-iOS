@@ -461,7 +461,7 @@ struct SettingsView: View {
                 Button { do { doc = ExportFile(data: try store.exportJSON()); type = .json; exporting = true } catch { store.error = error.localizedDescription } } label: { Label("匯出完整 JSON 備份", systemImage: "square.and.arrow.up") }
                 Button { doc = ExportFile(data: Data(store.plan.csv().utf8)); type = .commaSeparatedText; exporting = true } label: { Label("匯出用藥 CSV 紀錄", systemImage: "tablecells") }
                 Button { importing = true } label: { Label("匯入 JSON 備份", systemImage: "square.and.arrow.down") }
-                Text("計畫、打卡與提醒設定保存在此裝置。匯出完整 JSON 可備份這些資料。").font(.footnote).foregroundStyle(.secondary)
+                Text("完整 JSON 備份包含計畫、打卡、提醒設定、年度健檢結果、自訂檢查項目與身高體重紀錄。").font(.footnote).foregroundStyle(.secondary)
             }
             Section("關於") {
                 Text("VitaDay")

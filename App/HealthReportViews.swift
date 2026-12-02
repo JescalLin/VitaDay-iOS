@@ -80,10 +80,11 @@ private struct HealthReportCategoryView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.name).font(.headline)
                     if !item.unit.isEmpty { Text(item.unit).font(.caption).foregroundStyle(.secondary) }
-                    LabeledContent(String(year), value: current ?? "未填寫")
+                    HealthReportReferenceLabel(item: item)
+                    resultRow(year, value: current, item: item)
                     if let baseline {
                         let previous = reports.results[baseline]?[item.id]
-                        LabeledContent(String(baseline), value: previous ?? "未填寫")
+                        resultRow(baseline, value: previous, item: item)
                         if let delta = HealthReports.difference(current, comparedTo: previous) {
                             let unit = item.unit == "%" ? "百分點" : item.unit
                             LabeledContent("差值", value: [delta, unit].filter { !$0.isEmpty }.joined(separator: " "))
@@ -99,6 +100,27 @@ private struct HealthReportCategoryView: View {
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
             EditHealthReportResults(year: year, category: category, items: items, values: values)
+        }
+    }
+
+    private func resultRow(_ year: Int, value: String?, item: HealthReportItem) -> some View {
+        let outside = item.reference?.isOutside(value, unit: item.unit) == true
+        return LabeledContent(String(year)) {
+            Text(value ?? "未填寫")
+                .foregroundStyle(outside ? Color.red : Color.secondary)
+                .accessibilityLabel(outside ? "\(value ?? "")，超出參考範圍" : (value ?? "未填寫"))
+        }
+    }
+}
+
+private struct HealthReportReferenceLabel: View {
+    let item: HealthReportItem
+
+    var body: some View {
+        if let reference = item.reference {
+            Text("參考值 \(reference.label(unit: item.unit))")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
         }
     }
 }
@@ -125,14 +147,22 @@ private struct EditHealthReportResults: View {
             Form {
                 Section {
                     ForEach(items) { item in
+                        let outside = item.reference?.isOutside(draft[item.id], unit: item.unit) == true
                         VStack(alignment: .leading, spacing: 5) {
                             Text([item.name, item.unit].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.subheadline.weight(.medium))
+                            HealthReportReferenceLabel(item: item)
                             TextField("數值或檢查結果", text: Binding(
                                 get: { draft[item.id] ?? "" },
                                 set: { draft[item.id] = $0 }
                             ), axis: .vertical)
+                            .foregroundStyle(outside ? Color.red : Color.primary)
                             .accessibilityLabel(item.name)
+                            if outside {
+                                Label("超出參考範圍", systemImage: "exclamationmark.circle")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
                         }
                     }
                 } header: {

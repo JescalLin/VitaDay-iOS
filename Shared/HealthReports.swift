@@ -6,6 +6,33 @@ struct HealthReportItem: Codable, Identifiable {
     let name: String
     let unit: String
 
+    var reference: HealthReportReference? { Self.references[id] }
+
+    // Reference values printed on the 2024 report. Item IDs also identify saved results.
+    private static let references: [String: HealthReportReference] = [
+        "bmi": .range("18.5", "23.99"), "waist": .range("0", "89.9"),
+        "sbp": .range("90", "140"), "dbp": .range("60", "90"), "pulse": .range("60", "100"),
+        "vision-r": .range("0.8", "2.0"), "vision-l": .range("0.8", "2.0"),
+        "iop-r": .range("0", "21"), "iop-l": .range("0", "21"),
+        "wbc": .range("3.80", "10.40"), "rbc": .range("4.10", "5.90"), "hb": .range("13.0", "17.0"),
+        "hct": .range("39.0", "52.0"), "mcv": .range("82.0", "101.0"), "mch": .range("27.0", "33.0"),
+        "mchc": .range("31.0", "36.0"), "platelets": .range("140", "400"),
+        "alt": .lessThan("41"), "ast": .range("13", "39"), "alp": .range("34", "104"),
+        "ggt": .range("9", "64"), "protein": .range("6.4", "8.9"), "albumin": .range("3.5", "5.7"),
+        "globulin": .range("2.1", "3.5"), "ag": .greaterThan("1"),
+        "d-bil": .range("0.0", "0.4"), "t-bil": .range("0.2", "1.2"), "amylase": .range("29", "103"),
+        "bun": .range("7", "25"), "cr": .range("0.70", "1.30"), "egfr": .greaterThan("60"), "ua": .range("4.4", "7.6"),
+        "glucose-ac": .range("70", "100"), "hba1c": .range("4.0", "5.6"), "insulin": .range("2.6", "24.9"),
+        "homa-ir": .lessThan("3.00"),
+        "tg": .lessThan("150"), "tc": .range("0", "200"), "hdl": .greaterThan("40"), "ldl": .range("0", "130"),
+        "tc-hdl": .lessThan("5.0"), "ldh": .range("140", "271"), "cpk": .range("30", "223"),
+        "afp": .atMost("7.0"), "cea": .cea, "ca72-4": .lessThan("6.9"), "ca19-9": .lessThan("27.0"),
+        "urine-ph": .range("5.0", "9.0"), "urine-glucose": .negative, "urine-protein": .negative,
+        "urine-blood": .negative, "urine-sg": .range("1.005", "1.030"), "urine-ketones": .negative,
+        "urobilinogen": .range("0.1", "1.0"), "urine-bilirubin": .negative, "nitrite": .negative,
+        "urine-leukocytes": .negative, "urine-color": .urineColor, "pc-ratio": .proteinCreatinine
+    ]
+
     // Stable identifiers keep annual results attached when a display label changes.
     static let standard: [Self] = {
         func group(_ category: String, _ rows: [(String, String, String)]) -> [Self] {
@@ -76,6 +103,77 @@ struct HealthReportItem: Codable, Identifiable {
     }()
 }
 
+enum HealthReportReference {
+    case range(String, String)
+    case lessThan(String)
+    case atMost(String)
+    case greaterThan(String)
+    case cea
+    case negative
+    case urineColor
+    case proteinCreatinine
+
+    func label(unit: String) -> String {
+        let suffix = unit == "%" ? unit : unit.isEmpty ? "" : " \(unit)"
+        switch self {
+        case let .range(lower, upper): return "\(lower)–\(upper)\(suffix)"
+        case let .lessThan(value): return "< \(value)\(suffix)"
+        case let .atMost(value): return "≤ \(value)\(suffix)"
+        case let .greaterThan(value): return "> \(value)\(suffix)"
+        case .cea: return "非吸菸者 ≤ 5.0\(suffix)／吸菸者 ≤ 6.5\(suffix)"
+        case .negative: return "陰性（−）"
+        case .urineColor: return "黃色（Yellow）"
+        case .proteinCreatinine: return "< 150\(suffix)（Normal）"
+        }
+    }
+
+    func isOutside(_ result: String?, unit: String) -> Bool {
+        guard let result else { return false }
+        let value = result.folding(options: [.widthInsensitive], locale: nil)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        switch self {
+        case .negative:
+            return value.range(of: #"^(?:陽性|positive|pos|\+{1,4}|[1-4]\+)(?:\s*\((?:\+{1,4}|[1-4]\+)\))?$"#,
+                               options: [.regularExpression, .caseInsensitive]) != nil
+        case .urineColor:
+            return ["紅色", "粉紅色", "橘色", "橙色", "棕色", "褐色", "綠色", "藍色", "黑色",
+                    "red", "pink", "orange", "brown", "green", "blue", "black"].contains(value.lowercased())
+        case .proteinCreatinine where ["異常", "abnormal"].contains(value.lowercased()):
+            return true
+        default:
+            break
+        }
+
+        var number = value
+        if !unit.isEmpty, let suffix = number.range(of: unit, options: [.anchored, .backwards, .caseInsensitive]) {
+            number.removeSubrange(suffix)
+        }
+        let qualifier = ["<=", ">=", "≤", "≥", "<", ">"].first(where: { number.hasPrefix($0) }) ?? ""
+        guard let reading = HealthReports.decimalValue(String(number.dropFirst(qualifier.count))) else { return false }
+
+        // A result with an inequality is flagged only when every possible value falls outside the range.
+        func tooLow(_ text: String, inclusive: Bool) -> Bool {
+            guard !qualifier.hasPrefix(">"), qualifier != "≥", let limit = HealthReports.decimalValue(text) else { return false }
+            return reading < limit || (reading == limit && (!inclusive || qualifier == "<"))
+        }
+        func tooHigh(_ text: String, inclusive: Bool) -> Bool {
+            guard !qualifier.hasPrefix("<"), qualifier != "≤", let limit = HealthReports.decimalValue(text) else { return false }
+            return reading > limit || (reading == limit && (!inclusive || qualifier == ">"))
+        }
+
+        switch self {
+        case let .range(lower, upper): return tooLow(lower, inclusive: true) || tooHigh(upper, inclusive: true)
+        case let .lessThan(limit): return tooHigh(limit, inclusive: false)
+        case let .atMost(limit): return tooHigh(limit, inclusive: true)
+        case let .greaterThan(limit): return tooLow(limit, inclusive: false)
+        // The app has no smoking-status field. Highlight only above both printed limits.
+        case .cea: return tooHigh("6.5", inclusive: true)
+        case .proteinCreatinine: return tooHigh("150", inclusive: false)
+        case .negative, .urineColor: return false
+        }
+    }
+}
+
 struct HealthReports: Codable {
     var customItems: [HealthReportItem] = []
     private(set) var results: [Int: [String: String]] = [:]
@@ -101,14 +199,16 @@ struct HealthReports: Codable {
         }
     }
 
+    fileprivate static func decimalValue(_ text: String?) -> Decimal? {
+        guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              value.range(of: #"^[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$"#, options: .regularExpression) != nil,
+              let number = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), !number.isNaN
+        else { return nil }
+        return number
+    }
+
     static func difference(_ current: String?, comparedTo previous: String?) -> String? {
-        func number(_ value: String?) -> Decimal? {
-            guard let value,
-                  value.range(of: #"^[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$"#, options: .regularExpression) != nil
-            else { return nil }
-            return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
-        }
-        guard let lhs = number(current), let rhs = number(previous) else { return nil }
+        guard let lhs = decimalValue(current), let rhs = decimalValue(previous) else { return nil }
         let delta = lhs - rhs
         guard !delta.isNaN else { return nil }
         return (delta > 0 ? "+" : "") + NSDecimalNumber(decimal: delta).stringValue
