@@ -16,14 +16,14 @@ struct PlanBackups {
     func snapshots() throws -> [Snapshot] {
         do {
             let files = try FileManager.default.contentsOfDirectory(at: directory,
-                includingPropertiesForKeys: [.contentModificationDate, .isRegularFileKey], options: [.skipsHiddenFiles])
+                includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey], options: [.skipsHiddenFiles])
             return try files.compactMap { url -> Snapshot? in
                 let filename = url.lastPathComponent
                 guard filename.hasPrefix("VitaDay-"), url.pathExtension == "json" else { return nil }
                 let key = String(url.deletingPathExtension().lastPathComponent.dropFirst("VitaDay-".count))
                 let isBeforeReplacement = filename == Self.beforeReplacement
                 guard isBeforeReplacement || Plan.isDateKey(key) else { return nil }
-                let values = try url.resourceValues(forKeys: [.contentModificationDate, .isRegularFileKey])
+                let values = try url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
                 guard values.isRegularFile == true else { return nil }
                 return Snapshot(filename: filename, day: isBeforeReplacement ? nil : key,
                                 modifiedAt: values.contentModificationDate)
