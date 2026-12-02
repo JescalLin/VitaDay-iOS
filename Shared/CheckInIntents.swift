@@ -1,0 +1,53 @@
+import AppIntents
+import Foundation
+import WidgetKit
+
+struct LogDrinkIntent: AppIntent {
+    static let title: LocalizedStringResource = "飲水打卡"
+    static let isDiscoverable = false
+
+    @Parameter(title: "飲品") var presetID: String
+    @Parameter(title: "容量") var milliliters: Int
+
+    init() {}
+
+    init(preset: DrinkPreset) {
+        presetID = preset.id.uuidString
+        milliliters = preset.milliliters
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let id = UUID(uuidString: presetID) else { return .result() }
+        try PlanRepository.widget().update { plan in
+            guard plan.hydration.presets.contains(where: { $0.id == id && $0.milliliters == milliliters }),
+                  plan.hydration.log(presetID: id) else {
+                throw PlanRepositoryError.changedDrink
+            }
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.widgetKind)
+        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.hydrationWidgetKind)
+        return .result()
+    }
+}
+
+struct TakeSupplementIntent: AppIntent {
+    static let title: LocalizedStringResource = "用藥打卡"
+    static let isDiscoverable = false
+
+    @Parameter(title: "品項") var itemID: String
+    @Parameter(title: "日期") var dateKey: String
+
+    init() {}
+
+    init(itemID: UUID, date: Date) {
+        self.itemID = itemID.uuidString
+        dateKey = Plan.key(date)
+    }
+
+    func perform() async throws -> some IntentResult {
+        let now = Date()
+        guard Plan.key(now) == dateKey, let id = UUID(uuidString: itemID) else { return .result() }
+        try PlanRepository.widget().update { $0.markPendingAsTaken(now, id: id) }
+        return .result()
+    }
+}

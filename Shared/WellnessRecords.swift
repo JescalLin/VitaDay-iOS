@@ -1,0 +1,288 @@
+import Foundation
+
+struct WorkoutCheckIn: Codable, Equatable {
+    let title: String
+    let completedAt: Date
+}
+
+struct BodyMeasurement: Codable, Identifiable {
+    var id = UUID()
+    var date = Date()
+    var heightCM: Double? = nil
+    var weightKG: Double? = nil
+
+    var isValid: Bool {
+        (heightCM != nil || weightKG != nil) &&
+        (heightCM.map { $0.isFinite && $0 > 0 } ?? true) &&
+        (weightKG.map { $0.isFinite && $0 > 0 } ?? true)
+    }
+}
+
+struct COROSWorkout: Codable, Identifiable {
+    var id: String
+    var date: String
+    var name: String
+    var distanceKM: Double? = nil
+    var durationSeconds: Int? = nil
+    var sportType: Int? = nil
+
+    var isRunning: Bool {
+        if let sportType { return (100...103).contains(sportType) }
+        return name.range(of: #"\b(run|running|treadmill|jog|jogging)\b|\bsport\(10[0-3]\)|跑步|路跑|越野跑"#,
+                          options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    var isValid: Bool {
+        !id.isEmpty && Plan.isDateKey(date) && !name.isEmpty &&
+        (distanceKM.map { $0.isFinite && $0 >= 0 } ?? true) &&
+        (durationSeconds.map { $0 > 0 } ?? true)
+    }
+}
+
+struct COROSSleep: Codable, Identifiable {
+    var date: String
+    var score: Int? = nil
+    var dailyMinutes: Int? = nil
+    var mainMinutes: Int? = nil
+    var mainPeriodMinutes: Int? = nil
+    var napMinutes: Int? = nil
+    var awakeMinutes: Int? = nil
+    var awakeCount: Int? = nil
+    var deepPercent: Int? = nil
+    var lightPercent: Int? = nil
+    var remPercent: Int? = nil
+    var awakePercent: Int? = nil
+    var mainWindow: String? = nil
+    var napWindows: [String]? = nil
+
+    var id: String { date }
+    var totalMinutes: Int? {
+        if let dailyMinutes { return dailyMinutes }
+        guard mainMinutes != nil || (napMinutes ?? 0) > 0 else { return nil }
+        return (mainMinutes ?? 0) + (napMinutes ?? 0)
+    }
+
+    var hasData: Bool {
+        [score, dailyMinutes, mainMinutes, napMinutes, mainPeriodMinutes].contains { ($0 ?? 0) > 0 } ||
+            mainWindow != nil || napWindows?.isEmpty == false
+    }
+
+    var isValid: Bool {
+        Plan.isDateKey(date) && hasData &&
+        [score, deepPercent, lightPercent, remPercent, awakePercent].compactMap { $0 }.allSatisfy { (0...100).contains($0) } &&
+        [dailyMinutes, mainMinutes, mainPeriodMinutes, napMinutes, awakeMinutes, awakeCount]
+            .compactMap { $0 }.allSatisfy { (0...1_500).contains($0) }
+    }
+}
+
+struct COROSTraining: Codable {
+    static let earliestActivityDay = "1970-01-01"
+    static let earliestSleepDay = "2018-01-01"
+    static let sleepBatchDays = 90
+
+    var scheduled: [COROSWorkout] = []
+    var completed: [COROSWorkout] = []
+    var sleep: [COROSSleep] = []
+    var lastImport: Date? = nil
+    // Inclusive dates already checked in COROS.
+    var activityHistoryStart: String? = nil
+    var activitySyncThrough: String? = nil
+    var sleepHistoryStart: String? = nil
+    var sleepSyncThrough: String? = nil
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        scheduled = try values.decode([COROSWorkout].self, forKey: .scheduled)
+        completed = try values.decode([COROSWorkout].self, forKey: .completed)
+        sleep = try values.decodeIfPresent([COROSSleep].self, forKey: .sleep) ?? []
+        lastImport = try values.decodeIfPresent(Date.self, forKey: .lastImport)
+        activityHistoryStart = try values.decodeIfPresent(String.self, forKey: .activityHistoryStart)
+        activitySyncThrough = try values.decodeIfPresent(String.self, forKey: .activitySyncThrough)
+        sleepHistoryStart = try values.decodeIfPresent(String.self, forKey: .sleepHistoryStart)
+        sleepSyncThrough = try values.decodeIfPresent(String.self, forKey: .sleepSyncThrough)
+    }
+
+    var isValid: Bool {
+        let syncDates = [activityHistoryStart, activitySyncThrough, sleepHistoryStart, sleepSyncThrough]
+        return syncDates.compactMap { $0 }.allSatisfy(Plan.isDateKey) &&
+        Set(sleep.map(\.id)).count == sleep.count && sleep.allSatisfy(\.isValid) &&
+        [scheduled, completed].allSatisfy { workouts in
+            Set(workouts.map(\.id)).count == workouts.count && workouts.allSatisfy(\.isValid)
+        }
+    }
+
+    func sleepForTodayPage(on date: Date, today: Date = Date()) -> COROSSleep? {
+        let calendar = Calendar(identifier: .gregorian)
+        let offset = calendar.isDate(date, inSameDayAs: today) ? 0 : -1
+        guard let sleepDate = calendar.date(byAdding: .day, value: offset, to: date) else { return nil }
+        let key = Plan.key(sleepDate)
+        return sleep.first { $0.date == key }
+    }
+
+    static func recentSyncRange(through date: Date, syncedThrough: String?) -> ClosedRange<String>? {
+        let calendar = Calendar(identifier: .gregorian)
+        let daysBack = syncedThrough == nil ? 29 : 6
+        guard let start = calendar.date(byAdding: .day, value: -daysBack, to: date) else { return nil }
+        let recentStart = Plan.key(start)
+        return min(syncedThrough ?? recentStart, recentStart)...Plan.key(date)
+    }
+
+    static func previousActivityRange(before key: String) -> ClosedRange<String>? {
+        guard key > earliestActivityDay, let boundary = Plan.date(forKey: key) else { return nil }
+        let calendar = Calendar(identifier: .gregorian)
+        // Allow for imported activities before the first COROS watch, in bounded queries.
+        let yearsBack = key <= "2018-01-01" ? 10 : 1
+        guard let end = calendar.date(byAdding: .day, value: -1, to: boundary),
+              let start = calendar.date(byAdding: .year, value: -yearsBack, to: boundary) else { return nil }
+        return max(earliestActivityDay, Plan.key(start))...Plan.key(end)
+    }
+
+    static func previousSleepRange(before key: String) -> ClosedRange<String>? {
+        guard key > earliestSleepDay, let boundary = Plan.date(forKey: key) else { return nil }
+        let calendar = Calendar(identifier: .gregorian)
+        guard let end = calendar.date(byAdding: .day, value: -1, to: boundary),
+              let start = calendar.date(byAdding: .day, value: -sleepBatchDays, to: boundary) else { return nil }
+        return max(earliestSleepDay, Plan.key(start))...Plan.key(end)
+    }
+
+    static func splitDateRange(_ range: ClosedRange<String>)
+        -> (older: ClosedRange<String>, newer: ClosedRange<String>)? {
+        let calendar = Calendar(identifier: .gregorian)
+        guard let start = Plan.date(forKey: range.lowerBound),
+              let end = Plan.date(forKey: range.upperBound),
+              let days = calendar.dateComponents([.day], from: start, to: end).day, days > 0,
+              let midpoint = calendar.date(byAdding: .day, value: days / 2, to: start),
+              let nextDay = calendar.date(byAdding: .day, value: 1, to: midpoint) else { return nil }
+        return (range.lowerBound...Plan.key(midpoint), Plan.key(nextDay)...range.upperBound)
+    }
+
+    mutating func merge(schedule: [COROSWorkout]?, covering dateRange: ClosedRange<String>,
+                        activities: [COROSWorkout]?, sleep incomingSleep: [COROSSleep]? = nil) {
+        guard schedule != nil || activities != nil || incomingSleep != nil else { return }
+        if let schedule {
+            scheduled.removeAll { dateRange.contains($0.date) }
+            scheduled.append(contentsOf: schedule.filter { dateRange.contains($0.date) })
+        }
+        if let activities {
+            var recent = Dictionary(uniqueKeysWithValues: completed.map { ($0.id, $0) })
+            for activity in activities { recent[activity.id] = activity }
+            completed = recent.values.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+        }
+        if let incomingSleep {
+            var nights = Dictionary(uniqueKeysWithValues: sleep.map { ($0.date, $0) })
+            for night in incomingSleep { nights[night.date] = night }
+            sleep = nights.values.sorted { $0.date > $1.date }
+        }
+        lastImport = Date()
+    }
+}
+
+struct RunningMileage {
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.firstWeekday = 2
+        return calendar
+    }
+
+    let byDay: [String: Double]
+
+    init(activities: [COROSWorkout]) {
+        var totals: [String: Double] = [:]
+        for activity in activities where activity.isRunning {
+            guard let distance = activity.distanceKM, distance.isFinite, distance > 0 else { continue }
+            totals[activity.date, default: 0] += distance
+        }
+        byDay = totals
+    }
+
+    func distance(in interval: DateInterval) -> Double {
+        let start = Plan.key(interval.start)
+        let end = Plan.key(interval.end)
+        return byDay.reduce(0) { total, day in
+            start <= day.key && day.key < end ? total + day.value : total
+        }
+    }
+}
+
+struct WellnessDay: Identifiable {
+    let date: String
+    let drinks: [DrinkEntry]
+    let sleep: COROSSleep?
+    let medication: DailyRecord?
+    let workout: WorkoutCheckIn?
+    let activities: [COROSWorkout]
+    let measurements: [BodyMeasurement]
+
+    var id: String { date }
+    var waterML: Int? { drinks.isEmpty ? nil : drinks.reduce(0) { $0 + $1.milliliters } }
+    var medicationCheckIns: [CheckEntry] { medication?.entries.filter { $0.state != "pending" } ?? [] }
+    var hasRecords: Bool {
+        !drinks.isEmpty || sleep != nil || !medicationCheckIns.isEmpty || workout != nil ||
+        !activities.isEmpty || !measurements.isEmpty
+    }
+}
+
+struct WellnessHistory {
+    private let plan: Plan
+    private let sleepByDate: [String: COROSSleep]
+    private let activitiesByDate: [String: [COROSWorkout]]
+    private let measurementsByDate: [String: [BodyMeasurement]]
+
+    init(plan: Plan) {
+        self.plan = plan
+        sleepByDate = Dictionary(uniqueKeysWithValues: plan.corosTraining.sleep.map { ($0.date, $0) })
+        activitiesByDate = Dictionary(grouping: plan.corosTraining.completed, by: \.date)
+        measurementsByDate = Dictionary(grouping: plan.bodyMeasurements) { Plan.key($0.date) }
+    }
+
+    func recentDays(count: Int, endingOn date: Date = Date()) -> [WellnessDay] {
+        guard count > 0 else { return [] }
+        let calendar = Calendar(identifier: .gregorian)
+        let end = calendar.startOfDay(for: date)
+        return (0..<count).reversed().compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: -offset, to: end) else { return nil }
+            return day(Plan.key(date))
+        }
+    }
+
+    var recordedDays: [WellnessDay] {
+        var dates = Set(plan.records.keys)
+        dates.formUnion(plan.hydration.records.keys)
+        dates.formUnion(plan.workoutCheckIns.keys)
+        dates.formUnion(sleepByDate.keys)
+        dates.formUnion(activitiesByDate.keys)
+        dates.formUnion(measurementsByDate.keys)
+        return dates.sorted(by: >).map(day).filter(\.hasRecords)
+    }
+
+    private func day(_ date: String) -> WellnessDay {
+        WellnessDay(date: date, drinks: plan.hydration.records[date, default: []],
+                    sleep: sleepByDate[date], medication: plan.records[date],
+                    workout: plan.workoutCheckIns[date], activities: activitiesByDate[date, default: []],
+                    measurements: measurementsByDate[date, default: []])
+    }
+}
+
+struct WellnessSummary {
+    let days: [WellnessDay]
+    let waterGoal: Int
+
+    var waterTotal: Int { amounts.reduce(0, +) }
+    var waterAverage: Int? { average(amounts) }
+    var waterDays: Int { amounts.count }
+    var goalDays: Int { amounts.filter { $0 >= waterGoal }.count }
+    var sleepAverage: Int? { average(sleepMinutes) }
+    var sleepDays: Int { sleepMinutes.count }
+    var sleepScoreAverage: Int? { average(days.compactMap { $0.sleep?.score }) }
+    var measurements: [BodyMeasurement] { days.flatMap(\.measurements).sorted { $0.date < $1.date } }
+
+    private var amounts: [Int] { days.compactMap(\.waterML) }
+    private var sleepMinutes: [Int] { days.compactMap { $0.sleep?.totalMinutes } }
+
+    private func average(_ values: [Int]) -> Int? {
+        guard !values.isEmpty else { return nil }
+        return Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
+    }
+}

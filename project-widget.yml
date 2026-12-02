@@ -1,0 +1,20 @@
+include: project.yml
+targets:
+  DailyRitual:
+    info:
+      properties:
+        RitualAppGroup: $(RITUAL_APP_GROUP)
+        RitualAppBundleID: $(RITUAL_BUNDLE_ID)
+    entitlements:
+      path: App/DailyRitual.entitlements
+      properties:
+        com.apple.security.application-groups: [$(RITUAL_APP_GROUP)]
+  DailyRitualWidget:
+    info:
+      properties:
+        RitualAppGroup: $(RITUAL_APP_GROUP)
+        RitualAppBundleID: $(RITUAL_BUNDLE_ID)
+    entitlements:
+      path: Widget/DailyRitualWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [$(RITUAL_APP_GROUP)]

@@ -1,0 +1,13 @@
+include: project-widget.yml
+targets:
+  DailyRitual:
+    info:
+      properties:
+        NSHealthUpdateUsageDescription: 將你在 VitaDay 記錄的飲水量寫入「健康」的水分紀錄。
+        NSHealthShareUsageDescription: VitaDay 只管理由自己寫入的水分紀錄。
+    entitlements:
+      properties:
+        com.apple.developer.healthkit: true
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) VITADAY_HEALTHKIT

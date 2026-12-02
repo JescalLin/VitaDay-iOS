@@ -1,0 +1,90 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+    inputs:
+      interactive_widget:
+        description: Request App Groups for the interactive widget when sideloading
+        type: boolean
+        default: true
+      sign_ipa:
+        description: Sign for iPhone with the configured Apple certificate and profiles
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install project generator
+        run: |
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+      - name: Test data model
+        run: |
+          swiftc App/Models.swift Shared/WellnessRecords.swift Shared/PlanBackups.swift App/COROSResponses.swift scripts/ModelTests.swift -o /tmp/ritual-tests
+          /tmp/ritual-tests
+      - name: Build signed device IPA
+        id: signed_ipa
+        if: ${{ inputs.sign_ipa }}
+        env:
+          CERTIFICATE: ${{ secrets.VITADAY_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.VITADAY_CERTIFICATE_PASSWORD }}
+          APP_PROFILE: ${{ secrets.VITADAY_APP_PROFILE_BASE64 }}
+          WIDGET_PROFILE: ${{ secrets.VITADAY_WIDGET_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [[ -n "$CERTIFICATE" ]] || missing+=(VITADAY_CERTIFICATE_BASE64)
+          [[ -n "$APP_PROFILE" ]] || missing+=(VITADAY_APP_PROFILE_BASE64)
+          [[ -n "$WIDGET_PROFILE" ]] || missing+=(VITADAY_WIDGET_PROFILE_BASE64)
+          if [[ -n "${missing[*]:-}" ]]; then
+            printf '::warning title=Signed IPA skipped::Missing Actions secrets: %s. Building the unsigned IPA.\n' "${missing[*]}"
+            {
+              printf '### Signed IPA skipped\n\n'
+              printf 'Missing repository Actions secrets:\n\n'
+              printf -- '- `%s`\n' "${missing[@]}"
+              printf '\nThis run will build `VitaDay-IPA` for personal sideloading with the selected widget settings.\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          signing_dir=$(mktemp -d "${RUNNER_TEMP}/vitaday-signing.XXXXXX")
+          keychain="$signing_dir/build.keychain-db"
+          trap 'security delete-keychain "$keychain" >/dev/null 2>&1 || true; rm -rf "$signing_dir"' EXIT
+          keychain_password=$(openssl rand -hex 32)
+          printf '%s' "$CERTIFICATE" | base64 -D > "$signing_dir/certificate.p12"
+          printf '%s' "$APP_PROFILE" | base64 -D > "$signing_dir/app.mobileprovision"
+          printf '%s' "$WIDGET_PROFILE" | base64 -D > "$signing_dir/widget.mobileprovision"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$signing_dir/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          unset CERTIFICATE CERTIFICATE_PASSWORD APP_PROFILE WIDGET_PROFILE
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '$1 ~ /^[0-9]+\)$/ && length($2) == 40 {print $2}')
+          [[ "$identity" =~ ^[0-9A-Fa-f]{40}$ ]] || { echo 'Import exactly one valid Apple signing identity'; exit 1; }
+          VITADAY_SIGNING_IDENTITY="$identity" \
+          VITADAY_SIGNING_KEYCHAIN="$keychain" \
+          VITADAY_APP_PROFILE="$signing_dir/app.mobileprovision" \
+          VITADAY_WIDGET_PROFILE="$signing_dir/widget.mobileprovision" \
+          bash scripts/build.sh
+          printf 'built=true\n' >> "$GITHUB_OUTPUT"
+      - name: Build IPA for personal sideloading
+        if: ${{ steps.signed_ipa.outputs.built != 'true' }}
+        env:
+          VITADAY_INTERACTIVE_WIDGET: ${{ inputs.interactive_widget }}
+        run: bash scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.signed_ipa.outputs.built != 'true' }}
+        with:
+          name: VitaDay-IPA
+          path: dist/VitaDay.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.signed_ipa.outputs.built == 'true' }}
+        with:
+          name: VitaDay-Signed-IPA
+          path: dist/VitaDay-signed.ipa
+          if-no-files-found: error
