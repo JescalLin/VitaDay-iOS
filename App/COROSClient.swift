@@ -160,13 +160,14 @@ enum COROSClient {
     static func importLatest(using connection: Connection, activitySyncThrough: String?,
                              sleepSyncThrough: String?, today: Date = Date()) async throws -> Import {
         let calendar = Calendar(identifier: .gregorian)
-        guard let future = calendar.date(byAdding: .day, value: 6, to: today),
+        guard let monday = Plan.weekDates(containing: today).first,
+              let future = calendar.date(byAdding: .day, value: 6, to: today),
               let activityDates = COROSTraining.recentSyncRange(through: today, syncedThrough: activitySyncThrough),
               let sleepDates = COROSTraining.recentSyncRange(through: today, syncedThrough: sleepSyncThrough)
         else { throw Failure.invalidReply }
-        let todayKey = Plan.key(today)
+        let scheduleDates = Plan.key(monday)...Plan.key(future)
         async let schedule = fetch("queryTrainingSchedule", using: connection, arguments: [
-            "startDate": apiDate(todayKey), "endDate": apiDate(Plan.key(future))
+            "startDate": apiDate(scheduleDates.lowerBound), "endDate": apiDate(scheduleDates.upperBound)
         ], parse: COROSResponses.schedule)
         async let activities: [COROSWorkout]? = fetchLatest(
             in: activityDates, using: connection, load: importActivityBatch(in:using:)
@@ -174,7 +175,7 @@ enum COROSClient {
         async let sleep: [COROSSleep]? = fetchLatest(
             in: sleepDates, using: connection, load: importSleepBatch(in:using:)
         )
-        return try await Import(dates: todayKey...Plan.key(future), activityDates: activityDates,
+        return try await Import(dates: scheduleDates, activityDates: activityDates,
                                 sleepDates: sleepDates, schedule: schedule, activities: activities, sleep: sleep)
     }
 

@@ -23,6 +23,12 @@ struct DailyRecord: Codable, Identifiable {
     var entries: [CheckEntry]
     var id: String { date }
 }
+struct WorkoutArrangement {
+    let title: String
+    let fromCOROS: Bool
+    var canCheckIn: Bool { fromCOROS || !title.hasPrefix("休息") }
+}
+
 struct Plan: Codable {
     static let otherCategory = "其他"
     static let defaultCategories = ["維生素", "礦物質", "脂肪酸", "護眼保健", "運動營養", otherCategory]
@@ -37,6 +43,7 @@ struct Plan: Codable {
     var hydration = Hydration()
     var reminders = ReminderSettings()
     var bodyMeasurements: [BodyMeasurement] = []
+    var healthReports = HealthReports()
     var corosTraining = COROSTraining()
 
     init() {}
@@ -53,6 +60,7 @@ struct Plan: Codable {
         hydration = try values.decodeIfPresent(Hydration.self, forKey: .hydration) ?? Hydration()
         reminders = try values.decodeIfPresent(ReminderSettings.self, forKey: .reminders) ?? ReminderSettings()
         bodyMeasurements = try values.decodeIfPresent([BodyMeasurement].self, forKey: .bodyMeasurements) ?? []
+        healthReports = try values.decodeIfPresent(HealthReports.self, forKey: .healthReports) ?? HealthReports()
         corosTraining = try values.decodeIfPresent(COROSTraining.self, forKey: .corosTraining) ?? COROSTraining()
     }
 
@@ -102,6 +110,13 @@ struct Plan: Codable {
         return formatter
     }
     static func weekday(_ date: Date) -> Int { (Calendar(identifier: .gregorian).component(.weekday, from: date)+5)%7 }
+
+    static func weekDates(containing date: Date) -> [Date] {
+        let calendar = Calendar(identifier: .gregorian)
+        let start = calendar.startOfDay(for: date)
+        let weekday = Self.weekday(start)
+        return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - weekday, to: start) }
+    }
     func record(_ date: Date) -> DailyRecord {
         let key = Self.key(date)
         if let r = records[key] { return r }
@@ -109,20 +124,23 @@ struct Plan: Codable {
         return DailyRecord(date: key, workout: workouts[day], entries: supplements.filter { $0.enabled && $0.days.contains(day) }.map { CheckEntry(item: $0) })
     }
 
-    func scheduledWorkout(on date: Date) -> String? {
-        let localWorkout = record(date).workout.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !localWorkout.isEmpty, !localWorkout.hasPrefix("休息") { return localWorkout }
+    func workoutArrangement(on date: Date) -> WorkoutArrangement {
         let key = Self.key(date)
         let names = corosTraining.scheduled.filter { $0.date == key }.map(\.name)
-        return names.isEmpty ? nil : names.joined(separator: "、")
+        if !names.isEmpty {
+            return WorkoutArrangement(title: names.joined(separator: "、"), fromCOROS: true)
+        }
+        let local = (records[key]?.workout ?? workouts[Self.weekday(date)]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return WorkoutArrangement(title: local.isEmpty ? "休息" : local, fromCOROS: false)
     }
 
     mutating func setWorkoutCompleted(_ completed: Bool, on date: Date, now: Date = Date()) {
         let key = Self.key(date)
         guard key <= Self.key(now) else { return }
         if completed {
-            guard workoutCheckIns[key] == nil, let title = scheduledWorkout(on: date) else { return }
-            workoutCheckIns[key] = WorkoutCheckIn(title: title, completedAt: now)
+            let arrangement = workoutArrangement(on: date)
+            guard workoutCheckIns[key] == nil, arrangement.canCheckIn else { return }
+            workoutCheckIns[key] = WorkoutCheckIn(title: arrangement.title, completedAt: now)
         } else {
             workoutCheckIns.removeValue(forKey: key)
         }
@@ -204,7 +222,7 @@ extension Plan {
     var isValid: Bool {
         guard version == 1, workouts.count == 7, Set(categories).count == categories.count, Set(supplements.map(\.id)).count == supplements.count else { return false }
         guard supplements.allSatisfy({ s in !s.name.isEmpty && categories.contains(s.category) && s.days.allSatisfy{ (0...6).contains($0) } }) else { return false }
-        guard hydration.isValid, reminders.isValid else { return false }
+        guard hydration.isValid, reminders.isValid, healthReports.isValid else { return false }
         guard Set(bodyMeasurements.map(\.id)).count == bodyMeasurements.count,
               bodyMeasurements.allSatisfy(\.isValid), corosTraining.isValid else { return false }
         guard workoutCheckIns.allSatisfy({ key, checkIn in

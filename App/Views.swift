@@ -62,8 +62,8 @@ struct TodayView: View {
         let date = selectedDate ?? Date()
         let r = store.plan.record(date)
         let checkIn = store.plan.workoutCheckIns[r.date]
-        let scheduledWorkout = store.plan.scheduledWorkout(on: date)
-        let workout = checkIn?.title ?? scheduledWorkout ?? r.workout
+        let arrangement = store.plan.workoutArrangement(on: date)
+        let workout = arrangement.title
         let workoutCompleted = checkIn != nil
         let taken = r.entries.filter {$0.state == "taken"}.count
         let skipped = r.entries.filter {$0.state == "skipped"}.count
@@ -89,9 +89,12 @@ struct TodayView: View {
                 .accessibilityLabel("選擇打卡日期，\(Plan.displayDate(date))")
                 HStack(spacing: 18) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("當日安排", systemImage: workoutIcon(workout)).font(.subheadline).foregroundStyle(Color.ritualMint)
+                        Label(arrangement.fromCOROS ? "當日安排 · COROS" : "當日安排", systemImage: workoutIcon(workout)).font(.subheadline).foregroundStyle(Color.ritualMint)
                         Text(workout).font(.title.bold())
-                        if scheduledWorkout != nil || workoutCompleted {
+                        if arrangement.canCheckIn || workoutCompleted {
+                            if let checkIn, checkIn.title != workout {
+                                Text("已打卡：\(checkIn.title)").font(.caption)
+                            }
                             Button {
                                 store.update { $0.setWorkoutCompleted(!workoutCompleted, on: date) }
                             } label: {
@@ -113,9 +116,14 @@ struct TodayView: View {
                 }.padding(22).foregroundStyle(.white).background(Color.ritualGreen.gradient, in: RoundedRectangle(cornerRadius: 26))
                 COROSTodayCard(date: date)
                 HStack(spacing: 5) {
-                    ForEach(0..<7) { i in
-                        let w = store.plan.workouts[i]; let selected = Plan.weekday(date) == i
-                        VStack(spacing: 7) { Text(weekdays[i]).font(.caption); Image(systemName: workoutIcon(w)); Text(w).font(.caption2).lineLimit(1) }
+                    ForEach(Plan.weekDates(containing: date), id: \.self) { day in
+                        let w = store.plan.workoutArrangement(on: day).title
+                        let selected = Calendar.current.isDate(day, inSameDayAs: date)
+                        VStack(spacing: 7) {
+                            Text(weekdays[Plan.weekday(day)]).font(.caption)
+                            Image(systemName: workoutIcon(w))
+                            Text(w).font(.caption2).lineLimit(2)
+                        }
                             .frame(maxWidth: .infinity).padding(.vertical, 11).background(selected ? Color.ritualGreen.opacity(0.16) : Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
                             .foregroundStyle(selected ? Color.ritualGreen : .primary)
                     }
@@ -245,7 +253,25 @@ struct PlanView: View {
     @State private var showTemplate = false
     var body: some View {
         List {
-            Section("每週運動") { ForEach(0..<7) { i in HStack { Label("星期\(weekdays[i])", systemImage: workoutIcon(store.plan.workouts[i])); Spacer(); TextField("運動名稱", text: Binding(get: {store.plan.workouts[i]}, set: {v in store.update { p in p.workouts[i] = v; p.refreshToday() }})).multilineTextAlignment(.trailing) } } }
+            Section {
+                ForEach(0..<7) { i in
+                    HStack {
+                        Label("星期\(weekdays[i])", systemImage: workoutIcon(store.plan.workouts[i]))
+                        Spacer()
+                        TextField("運動名稱", text: Binding(get: { store.plan.workouts[i] }, set: { value in
+                            store.update { plan in
+                                plan.workouts[i] = value
+                                plan.refreshToday()
+                            }
+                        }))
+                        .multilineTextAlignment(.trailing)
+                    }
+                }
+            } header: {
+                Text("每週運動")
+            } footer: {
+                Text("今日頁面優先顯示當天的 COROS 課表；當天沒有已同步的課表時，使用這裡的安排。")
+            }
             if !store.plan.templateImported && store.plan.supplements.isEmpty && store.plan.records.isEmpty { Section { Button("匯入原本的八種保健品與運動範本") { showTemplate = true } } }
             Section("自訂分類") {
                 Button {
@@ -416,9 +442,9 @@ struct SettingsView: View {
 #endif
             Section {
                 NavigationLink {
-                    BodyMeasurementsView()
+                    HealthReportsView()
                 } label: {
-                    Label("身高與體重", systemImage: "scalemass")
+                    Label("健康報告", systemImage: "heart.text.square")
                 }
                 NavigationLink {
                     COROSTrainingView()

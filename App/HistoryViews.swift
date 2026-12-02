@@ -30,7 +30,18 @@ struct HistoryView: View {
                 waterCard(summary)
                 sleepCard(summary)
                 RunningMileageView(activities: store.plan.corosTraining.completed)
-                measurementCard(summary.measurements)
+                NavigationLink {
+                    HealthReportsView()
+                } label: {
+                    RitualCard {
+                        HStack {
+                            Label("健康報告", systemImage: "heart.text.square").font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
 
                 HStack {
                     Text("每日紀錄").font(.headline).accessibilityAddTraits(.isHeader)
@@ -65,15 +76,16 @@ struct HistoryView: View {
         return RitualCard {
             VStack(alignment: .leading, spacing: 12) {
                 heading("飲水", icon: "drop.fill", tint: .hydrationBlue)
-                if let average = summary.waterAverage {
+                if let minimum = summary.waterMinimum, let maximum = summary.waterMaximum, let average = summary.waterAverage {
                     WellnessMetricGroup {
-                        WellnessMetric(label: "總量", value: "\(summary.waterTotal.formatted()) mL")
-                        WellnessMetric(label: "有紀錄日平均", value: "\(average.formatted()) mL")
+                        WellnessMetric(label: "最高", value: "\(maximum.formatted()) mL")
+                        WellnessMetric(label: "最低", value: "\(minimum.formatted()) mL")
+                        WellnessMetric(label: "日平均", value: "\(average.formatted()) mL")
                     }
                     WellnessBarChart(title: "每日飲水量", dates: summary.days.map(\.date),
                                      samples: samples, unit: "mL", tint: .hydrationBlue,
                                      target: Double(summary.waterGoal))
-                    Text("以目前目標 \(summary.waterGoal.formatted()) mL 計，\(summary.waterDays) 天有紀錄，\(summary.goalDays) 天達標。")
+                    Text("依 \(summary.waterDays) 個有紀錄日的每日飲水量統計，其中 \(summary.goalDays) 天達到 \(summary.waterGoal.formatted()) mL 目標。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
@@ -110,28 +122,6 @@ struct HistoryView: View {
                     }
                 } else {
                     Text("這段期間還沒有可統計的 COROS 睡眠紀錄。").foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func measurementCard(_ measurements: [BodyMeasurement]) -> some View {
-        if !measurements.isEmpty {
-            let heights = measurements.compactMap(\.heightCM)
-            let weights = measurements.compactMap(\.weightKG)
-            RitualCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    heading("身高與體重", icon: "scalemass", tint: .ritualGreen)
-                    WellnessMetricGroup {
-                        if let height = heights.last { WellnessMetric(label: "區間最新身高", value: "\(measurementNumber(height)) cm") }
-                        if let weight = weights.last { WellnessMetric(label: "區間最新體重", value: "\(measurementNumber(weight)) kg") }
-                    }
-                    if weights.count > 1, let first = weights.first, let last = weights.last {
-                        let delta = last - first
-                        Text("區間體重變化 \(delta > 0 ? "+" : "")\(measurementNumber(delta)) kg")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                 }
             }
         }
@@ -188,9 +178,6 @@ private struct WellnessDayRow: View {
         }
         if !day.activities.isEmpty {
             details.append("COROS \(day.activities.count) 筆")
-        }
-        if !day.measurements.isEmpty {
-            details.append("身高體重")
         }
         return details.joined(separator: " · ")
     }
@@ -269,17 +256,6 @@ private struct WellnessDayView: View {
                                     Text(entry.item.dose).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
-                        }
-                    }
-                }
-            }
-            if !day.measurements.isEmpty {
-                Section("身高與體重") {
-                    ForEach(day.measurements) { entry in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.date, style: .time).font(.caption).foregroundStyle(.secondary)
-                            if let height = entry.heightCM { LabeledContent("身高", value: "\(measurementNumber(height)) cm") }
-                            if let weight = entry.weightKG { LabeledContent("體重", value: "\(measurementNumber(weight)) kg") }
                         }
                     }
                 }
@@ -399,10 +375,6 @@ struct WellnessMetric: View {
         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11))
         .accessibilityElement(children: .combine)
     }
-}
-
-private func measurementNumber(_ value: Double) -> String {
-    value.formatted(.number.precision(.fractionLength(0...2)))
 }
 
 func wellnessDuration(seconds: Int) -> String {

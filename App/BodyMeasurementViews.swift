@@ -3,6 +3,7 @@ import SwiftUI
 struct BodyMeasurementsView: View {
     @EnvironmentObject private var store: Store
     @State private var editing: BodyMeasurement?
+    @State private var period = 7
 
     var body: some View {
         let records = store.plan.bodyMeasurements.sorted { $0.date > $1.date }
@@ -14,6 +15,23 @@ struct BodyMeasurementsView: View {
                     editing = BodyMeasurement()
                 } label: {
                     Label("新增紀錄", systemImage: "plus")
+                }
+            }
+            Section("區間量測") {
+                Picker("統計區間", selection: $period) {
+                    Text("近 7 天").tag(7)
+                    Text("近 30 天").tag(30)
+                }
+                .pickerStyle(.segmented)
+                let calendar = Calendar(identifier: .gregorian)
+                let today = calendar.startOfDay(for: Date())
+                let start = calendar.date(byAdding: .day, value: 1 - period, to: today) ?? today
+                let recent = records.filter { $0.date >= start && $0.date <= Date() }
+                let weights = recent.compactMap(\.weightKG)
+                LabeledContent("區間最新身高", value: formatted(recent.compactMap(\.heightCM).first, unit: "cm"))
+                LabeledContent("區間最新體重", value: formatted(weights.first, unit: "kg"))
+                if weights.count > 1, let first = weights.last, let last = weights.first {
+                    LabeledContent("區間體重變化", value: (last > first ? "+" : "") + formatted(last - first, unit: "kg"))
                 }
             }
             Section("歷史紀錄") {

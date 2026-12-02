@@ -26,6 +26,7 @@ import Foundation
         try testWellnessBackupsAndCOROS()
         try testCOROSSleepSync()
         try testWorkoutCheckInsAndHistory(today: monday)
+        try testHealthReports()
         testRunningMileageAndHistoryRanges(today: monday)
         try testAutomaticBackups(start: monday)
         print("Model tests passed")
@@ -37,6 +38,7 @@ import Foundation
         legacy.removeValue(forKey: "hydration")
         legacy.removeValue(forKey: "reminders")
         legacy.removeValue(forKey: "bodyMeasurements")
+        legacy.removeValue(forKey: "healthReports")
         legacy.removeValue(forKey: "corosTraining")
         legacy.removeValue(forKey: "workoutCheckIns")
         let legacyData = try JSONSerialization.data(withJSONObject: legacy)
@@ -47,6 +49,7 @@ import Foundation
         precondition(restored.reminders.water == readAgain.reminders.water)
         precondition(restored.reminderRequests.isEmpty)
         precondition(restored.bodyMeasurements.isEmpty && restored.corosTraining.completed.isEmpty)
+        precondition(restored.healthReports.results.isEmpty && restored.healthReports.customItems.isEmpty)
         precondition(restored.workoutCheckIns.isEmpty)
         precondition(restored.hydration.dailyGoal == Hydration.defaultDailyGoal)
 
@@ -336,7 +339,11 @@ import Foundation
         plan.hydration.dailyGoal = 300
         plan.workouts[Plan.weekday(today)] = "健身"
         plan.workouts[Plan.weekday(tomorrow)] = "跑步"
-        plan.corosTraining.scheduled = [COROSWorkout(id: "coros-plan", date: yesterdayKey, name: "輕鬆跑")]
+        plan.corosTraining.scheduled = [
+            COROSWorkout(id: "coros-plan", date: yesterdayKey, name: "輕鬆跑"),
+            COROSWorkout(id: "tempo", date: key, name: "節奏跑"),
+            COROSWorkout(id: "stretch", date: key, name: "伸展")
+        ]
         plan.corosTraining.completed = [COROSWorkout(id: "activity", date: key, name: "室外跑步")]
         plan.corosTraining.sleep = [
             COROSSleep(date: key, score: 80, mainMinutes: 420),
@@ -345,7 +352,11 @@ import Foundation
 
         plan.setWorkoutCompleted(true, on: today, now: today)
         plan.setWorkoutCompleted(true, on: today, now: today.addingTimeInterval(60))
-        precondition(plan.workoutCheckIns[key]?.title == "健身")
+        precondition(plan.workoutCheckIns[key]?.title == "節奏跑、伸展")
+        precondition(plan.workoutArrangement(on: tomorrow).title == "跑步")
+        precondition(Plan.weekDates(containing: yesterday).map(Plan.key).last == yesterdayKey)
+        let week = Plan.weekDates(containing: tomorrow)
+        precondition(week.count == 7 && week.map(Plan.key).first == key && week.map(Plan.weekday).last == 6)
         precondition(plan.workoutCheckIns[key]?.completedAt == today)
         plan.setWorkoutCompleted(true, on: yesterday, now: today)
         precondition(plan.workoutCheckIns[yesterdayKey]?.title == "輕鬆跑")
@@ -373,21 +384,50 @@ import Foundation
         let days = history.recentDays(count: 7, endingOn: today)
         let summary = WellnessSummary(days: days, waterGoal: restored.hydration.dailyGoal)
         precondition(days.count == 7 && days.last?.date == key)
-        precondition(summary.waterTotal == 550 && summary.waterAverage == 275 && summary.goalDays == 1)
+        precondition(summary.waterMinimum == 250 && summary.waterMaximum == 300 && summary.waterAverage == 275 && summary.goalDays == 1)
         precondition(summary.sleepAverage == 420 && summary.sleepDays == 1 && summary.sleepScoreAverage == 85)
         precondition(days.filter { $0.workout != nil }.count == 2 && days.flatMap(\.activities).count == 1)
         precondition(days.last?.medicationCheckIns.map(\.id) == [supplement.id, skipped.id])
         precondition(days.last?.medication?.entries.count == 3)
         precondition(!history.recordedDays.contains { $0.date == Plan.key(pendingOnly) })
-        precondition(summary.measurements.first?.weightKG == 64)
+        precondition(restored.bodyMeasurements.first?.weightKG == 64)
         precondition(history.recordedDays.contains { $0.date == Plan.key(older) })
         let month = WellnessSummary(days: history.recentDays(count: 30, endingOn: today), waterGoal: 300)
-        precondition(month.waterTotal == 800)
+        precondition(month.waterMinimum == 250 && month.waterMaximum == 300 && month.waterAverage == 267)
+        var multipleDrinks = restored
+        precondition(multipleDrinks.hydration.log(presetID: cup.id, on: today))
+        let dailyTotals = WellnessSummary(days: WellnessHistory(plan: multipleDrinks).recentDays(count: 7, endingOn: today), waterGoal: 300)
+        precondition(dailyTotals.waterMinimum == 250 && dailyTotals.waterMaximum == 550 && dailyTotals.waterAverage == 400)
+        let empty = WellnessSummary(days: [], waterGoal: 300)
+        precondition(empty.waterMinimum == nil && empty.waterMaximum == nil && empty.waterAverage == nil)
         precondition(Plan.displayDate(today) == "2026/11/30")
 
         plan.setWorkoutCompleted(false, on: today, now: today)
         precondition(plan.workoutCheckIns[key] == nil && plan.workoutCheckIns[yesterdayKey] != nil)
         precondition(plan.record(today).entries.first?.state == "taken")
+    }
+
+    private static func testHealthReports() throws {
+        var plan = Plan()
+        let custom = HealthReportItem(id: "custom-1", category: "自訂分類", name: "新項目", unit: "分")
+        plan.healthReports.customItems.append(custom)
+        plan.healthReports.setResult(" 1.08 ", itemID: custom.id, year: 2024)
+        plan.healthReports.setResult("1.10", itemID: custom.id, year: 2026)
+        plan.healthReports.setResult(">60", itemID: "egfr", year: 2026)
+        plan.healthReports.setResult("無明顯異常", itemID: "chest-xray", year: 2026)
+        let data = try JSONEncoder().encode(plan)
+        var copy = try JSONDecoder().decode(Plan.self, from: data).healthReports
+        precondition(copy.isValid && copy.categories.last == custom.category && copy.contains(name: "新項目", in: "自訂分類"))
+        precondition(copy.results[2026]?["egfr"] == ">60" && copy.results[2026]?["chest-xray"] == "無明顯異常")
+        precondition(HealthReports.difference(copy.results[2026]?[custom.id], comparedTo: copy.results[2024]?[custom.id]) == "+0.02")
+        precondition(HealthReports.difference("1.020", comparedTo: "1.021") == "-0.001")
+        precondition(HealthReports.difference(">60", comparedTo: "50") == nil)
+        precondition(HealthReports.difference("50", comparedTo: "50 歲") == nil)
+        precondition(HealthReports.difference("陰性", comparedTo: nil) == nil)
+        copy.setResult(" ", itemID: custom.id, year: 2024)
+        precondition(copy.results[2024] == nil && copy.results[2026]?[custom.id] == "1.10")
+        copy.setResult("3", itemID: "unknown-id", year: 2024)
+        precondition(!copy.isValid)
     }
 
     private static func testAutomaticBackups(start: Date) throws {

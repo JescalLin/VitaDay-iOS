@@ -213,14 +213,13 @@ struct WellnessDay: Identifiable {
     let medication: DailyRecord?
     let workout: WorkoutCheckIn?
     let activities: [COROSWorkout]
-    let measurements: [BodyMeasurement]
 
     var id: String { date }
     var waterML: Int? { drinks.isEmpty ? nil : drinks.reduce(0) { $0 + $1.milliliters } }
     var medicationCheckIns: [CheckEntry] { medication?.entries.filter { $0.state != "pending" } ?? [] }
     var hasRecords: Bool {
         !drinks.isEmpty || sleep != nil || !medicationCheckIns.isEmpty || workout != nil ||
-        !activities.isEmpty || !measurements.isEmpty
+        !activities.isEmpty
     }
 }
 
@@ -228,13 +227,11 @@ struct WellnessHistory {
     private let plan: Plan
     private let sleepByDate: [String: COROSSleep]
     private let activitiesByDate: [String: [COROSWorkout]]
-    private let measurementsByDate: [String: [BodyMeasurement]]
 
     init(plan: Plan) {
         self.plan = plan
         sleepByDate = Dictionary(uniqueKeysWithValues: plan.corosTraining.sleep.map { ($0.date, $0) })
         activitiesByDate = Dictionary(grouping: plan.corosTraining.completed, by: \.date)
-        measurementsByDate = Dictionary(grouping: plan.bodyMeasurements) { Plan.key($0.date) }
     }
 
     func recentDays(count: Int, endingOn date: Date = Date()) -> [WellnessDay] {
@@ -253,15 +250,13 @@ struct WellnessHistory {
         dates.formUnion(plan.workoutCheckIns.keys)
         dates.formUnion(sleepByDate.keys)
         dates.formUnion(activitiesByDate.keys)
-        dates.formUnion(measurementsByDate.keys)
         return dates.sorted(by: >).map(day).filter(\.hasRecords)
     }
 
     private func day(_ date: String) -> WellnessDay {
         WellnessDay(date: date, drinks: plan.hydration.records[date, default: []],
                     sleep: sleepByDate[date], medication: plan.records[date],
-                    workout: plan.workoutCheckIns[date], activities: activitiesByDate[date, default: []],
-                    measurements: measurementsByDate[date, default: []])
+                    workout: plan.workoutCheckIns[date], activities: activitiesByDate[date, default: []])
     }
 }
 
@@ -269,14 +264,14 @@ struct WellnessSummary {
     let days: [WellnessDay]
     let waterGoal: Int
 
-    var waterTotal: Int { amounts.reduce(0, +) }
+    var waterMinimum: Int? { amounts.min() }
+    var waterMaximum: Int? { amounts.max() }
     var waterAverage: Int? { average(amounts) }
     var waterDays: Int { amounts.count }
     var goalDays: Int { amounts.filter { $0 >= waterGoal }.count }
     var sleepAverage: Int? { average(sleepMinutes) }
     var sleepDays: Int { sleepMinutes.count }
     var sleepScoreAverage: Int? { average(days.compactMap { $0.sleep?.score }) }
-    var measurements: [BodyMeasurement] { days.flatMap(\.measurements).sorted { $0.date < $1.date } }
 
     private var amounts: [Int] { days.compactMap(\.waterML) }
     private var sleepMinutes: [Int] { days.compactMap { $0.sleep?.totalMinutes } }
