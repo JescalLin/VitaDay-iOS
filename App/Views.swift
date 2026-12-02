@@ -7,7 +7,35 @@ extension Color {
 }
 private let weekdays = ["一","二","三","四","五","六","日"]
 private let times = ["起床後","早餐後","午餐後","晚餐後","睡前","其他"]
-private func workoutIcon(_ s: String) -> String { s.contains("跑") ? "figure.run" : s.contains("健") || s.contains("重訓") ? "dumbbell.fill" : s.contains("休") ? "cup.and.saucer.fill" : "figure.mixed.cardio" }
+private extension WorkoutSport {
+    var symbol: String {
+        switch self {
+        case .running: "figure.run"
+        case .trailRunning: "figure.run.circle"
+        case .cycling: "figure.outdoor.cycle"
+        case .swimming: "figure.pool.swim"
+        case .strength: "dumbbell.fill"
+        case .walking: "figure.walk"
+        case .hiking: "figure.hiking"
+        case .yoga: "figure.yoga"
+        case .rest: "cup.and.saucer.fill"
+        case .other: "figure.mixed.cardio"
+        }
+    }
+}
+
+private struct WorkoutIcons: View {
+    let sports: [WorkoutSport]
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(sports.prefix(2), id: \.self) { sport in
+                Image(systemName: sport.symbol)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
 struct RitualCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View { content.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24)) }
@@ -89,7 +117,11 @@ struct TodayView: View {
                 .accessibilityLabel("選擇打卡日期，\(Plan.displayDate(date))")
                 HStack(spacing: 18) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label(arrangement.fromCOROS ? "當日安排 · COROS" : "當日安排", systemImage: workoutIcon(workout)).font(.subheadline).foregroundStyle(Color.ritualMint)
+                        HStack(spacing: 6) {
+                            WorkoutIcons(sports: arrangement.sports)
+                            Text(arrangement.fromCOROS ? "當日安排 · COROS" : "當日安排")
+                        }
+                        .font(.subheadline).foregroundStyle(Color.ritualMint)
                         Text(workout).font(.title.bold())
                         if arrangement.canCheckIn || workoutCompleted {
                             if let checkIn, checkIn.title != workout {
@@ -117,12 +149,12 @@ struct TodayView: View {
                 COROSTodayCard(date: date)
                 HStack(spacing: 5) {
                     ForEach(Plan.weekDates(containing: date), id: \.self) { day in
-                        let w = store.plan.workoutArrangement(on: day).title
+                        let daily = store.plan.workoutArrangement(on: day)
                         let selected = Calendar.current.isDate(day, inSameDayAs: date)
                         VStack(spacing: 7) {
                             Text(weekdays[Plan.weekday(day)]).font(.caption)
-                            Image(systemName: workoutIcon(w))
-                            Text(w).font(.caption2).lineLimit(2)
+                            WorkoutIcons(sports: daily.sports).font(.subheadline)
+                            Text(daily.title).font(.caption2).lineLimit(2)
                         }
                             .frame(maxWidth: .infinity).padding(.vertical, 11).background(selected ? Color.ritualGreen.opacity(0.16) : Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
                             .foregroundStyle(selected ? Color.ritualGreen : .primary)
@@ -251,26 +283,43 @@ struct PlanView: View {
     @State private var category = ""
     @State private var showCategory = false
     @State private var showTemplate = false
+    @State private var workoutDay: WorkoutDay?
+
+    private struct WorkoutDay: Identifiable {
+        let index: Int
+        var id: Int { index }
+    }
+
     var body: some View {
         List {
             Section {
-                ForEach(0..<7) { i in
-                    HStack {
-                        Label("星期\(weekdays[i])", systemImage: workoutIcon(store.plan.workouts[i]))
-                        Spacer()
-                        TextField("運動名稱", text: Binding(get: { store.plan.workouts[i] }, set: { value in
-                            store.update { plan in
-                                plan.workouts[i] = value
-                                plan.refreshToday()
+                ForEach(Plan.weekDates(containing: Date()), id: \.self) { date in
+                    let index = Plan.weekday(date)
+                    let arrangement = store.plan.workoutArrangement(on: date, useRecordedLocal: false)
+                    Button {
+                        workoutDay = WorkoutDay(index: index)
+                    } label: {
+                        HStack(spacing: 12) {
+                            WorkoutIcons(sports: arrangement.sports)
+                                .foregroundStyle(Color.ritualGreen)
+                            Text("星期\(weekdays[index])")
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text(arrangement.title).multilineTextAlignment(.trailing)
+                                if arrangement.fromCOROS {
+                                    Text("COROS").font(.caption).foregroundStyle(.secondary)
+                                }
                             }
-                        }))
-                        .multilineTextAlignment(.trailing)
+                            Image(systemName: "pencil").foregroundStyle(.secondary)
+                        }
+                        .foregroundStyle(.primary)
                     }
+                    .accessibilityHint("編輯星期\(weekdays[index])的本機安排")
                 }
             } header: {
                 Text("每週運動")
             } footer: {
-                Text("今日頁面優先顯示當天的 COROS 課表；當天沒有已同步的課表時，使用這裡的安排。")
+                Text("優先顯示本週的 COROS 課表。點選任一天可編輯沒有 COROS 課表時使用的本機安排。")
             }
             if !store.plan.templateImported && store.plan.supplements.isEmpty && store.plan.records.isEmpty { Section { Button("匯入原本的八種保健品與運動範本") { showTemplate = true } } }
             Section("自訂分類") {
@@ -310,8 +359,49 @@ struct PlanView: View {
             .disabled(store.plan.categories.isEmpty)
         }
         .sheet(item: $editing) { item in EditSupplement(item: item) }
+        .sheet(item: $workoutDay) { day in
+            EditWeeklyWorkout(day: day.index, initialName: store.plan.workouts[day.index])
+        }
         .alert("新增分類", isPresented: $showCategory) { TextField("名稱", text: $category); Button("取消", role: .cancel) {}; Button("新增") { let c = category.trimmingCharacters(in: .whitespacesAndNewlines); if !c.isEmpty { store.update { if !$0.categories.contains(c) { $0.categories.append(c) } } } } }
         .confirmationDialog("匯入會取代目前的空白運動排程", isPresented: $showTemplate) { Button("匯入範本") { store.loadTemplate() }; Button("取消", role: .cancel) {} }
+    }
+}
+
+private struct EditWeeklyWorkout: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State private var name: String
+    let day: Int
+
+    init(day: Int, initialName: String) {
+        self.day = day
+        _name = State(initialValue: initialName)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("運動名稱", text: $name)
+                    .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit { focused = false }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("星期\(weekdays[day])的本機安排")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        if store.update({ plan in
+                            plan.workouts[day] = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                            plan.refreshToday()
+                        }) { dismiss() }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -461,7 +551,7 @@ struct SettingsView: View {
                 Button { do { doc = ExportFile(data: try store.exportJSON()); type = .json; exporting = true } catch { store.error = error.localizedDescription } } label: { Label("匯出完整 JSON 備份", systemImage: "square.and.arrow.up") }
                 Button { doc = ExportFile(data: Data(store.plan.csv().utf8)); type = .commaSeparatedText; exporting = true } label: { Label("匯出用藥 CSV 紀錄", systemImage: "tablecells") }
                 Button { importing = true } label: { Label("匯入 JSON 備份", systemImage: "square.and.arrow.down") }
-                Text("完整 JSON 備份包含計畫、打卡、提醒設定、年度健檢結果、自訂檢查項目與身高體重紀錄。").font(.footnote).foregroundStyle(.secondary)
+                Text("完整 JSON 備份包含計畫、打卡、提醒設定、健康報告與身高體重紀錄。").font(.footnote).foregroundStyle(.secondary)
             }
             Section("關於") {
                 Text("VitaDay")

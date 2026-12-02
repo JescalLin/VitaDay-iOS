@@ -166,9 +166,7 @@ enum COROSClient {
               let sleepDates = COROSTraining.recentSyncRange(through: today, syncedThrough: sleepSyncThrough)
         else { throw Failure.invalidReply }
         let scheduleDates = Plan.key(monday)...Plan.key(future)
-        async let schedule = fetch("queryTrainingSchedule", using: connection, arguments: [
-            "startDate": apiDate(scheduleDates.lowerBound), "endDate": apiDate(scheduleDates.upperBound)
-        ], parse: COROSResponses.schedule)
+        async let schedule = importSchedule(in: scheduleDates, using: connection)
         async let activities: [COROSWorkout]? = fetchLatest(
             in: activityDates, using: connection, load: importActivityBatch(in:using:)
         )
@@ -177,6 +175,33 @@ enum COROSClient {
         )
         return try await Import(dates: scheduleDates, activityDates: activityDates,
                                 sleepDates: sleepDates, schedule: schedule, activities: activities, sleep: sleep)
+    }
+
+    private static func importSchedule(in dates: ClosedRange<String>, using connection: Connection) async throws -> [COROSWorkout]? {
+        guard var entries = try await fetch("queryTrainingSchedule", using: connection, arguments: [
+            "startDate": apiDate(dates.lowerBound), "endDate": apiDate(dates.upperBound)
+        ], parse: COROSResponses.schedule) else { return nil }
+
+        var sportsByPlan: [String: [COROSResponses.PlanCourseKey: WorkoutSport]] = [:]
+        for index in entries.indices where entries[index].workout.scheduleSport == nil {
+            try Task.checkCancellation()
+            let entry = entries[index]
+            if let planID = entry.planID {
+                if sportsByPlan[planID] == nil {
+                    sportsByPlan[planID] = try await fetch("queryTrainingPlanDetails", using: connection, arguments: [
+                        "planId": planID, "startDay": apiDate(dates.lowerBound), "endDay": apiDate(dates.upperBound)
+                    ], parse: COROSResponses.planCourseSports) ?? [:]
+                }
+                let key = COROSResponses.PlanCourseKey(date: entry.workout.date, name: entry.workout.name)
+                entries[index].workout.scheduleSport = sportsByPlan[planID]?[key]
+            } else if let scheduledID = entry.scheduledID {
+                let sport = try await fetch("queryScheduledWorkoutDetails", using: connection, arguments: [
+                    "date": apiDate(entry.workout.date), "idInPlan": scheduledID
+                ], parse: COROSResponses.scheduledCourseSport)
+                entries[index].workout.scheduleSport = sport ?? nil
+            }
+        }
+        return entries.map(\.workout)
     }
 
     static func importActivityBatch(in range: ClosedRange<String>, using connection: Connection) async throws -> DateBatch<COROSWorkout> {

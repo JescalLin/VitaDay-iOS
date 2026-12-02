@@ -25,6 +25,7 @@ struct COROSWorkout: Codable, Identifiable {
     var distanceKM: Double? = nil
     var durationSeconds: Int? = nil
     var sportType: Int? = nil
+    var scheduleSport: WorkoutSport? = nil
 
     var isRunning: Bool {
         if let sportType { return (100...103).contains(sportType) }
@@ -36,6 +37,36 @@ struct COROSWorkout: Codable, Identifiable {
         !id.isEmpty && Plan.isDateKey(date) && !name.isEmpty &&
         (distanceKM.map { $0.isFinite && $0 >= 0 } ?? true) &&
         (durationSeconds.map { $0 > 0 } ?? true)
+    }
+}
+
+enum WorkoutSport: String, Codable, Hashable {
+    case running, trailRunning, cycling, swimming, strength, walking, hiking, yoga, rest, other
+
+    init?(courseCode: Int) {
+        switch courseCode {
+        case 1: self = .running
+        case 2: self = .cycling
+        case 3: self = .swimming
+        case 4: self = .strength
+        case 5: self = .trailRunning
+        default: return nil
+        }
+    }
+
+    init?(name: String) {
+        switch name.lowercased() {
+        case _ where name.range(of: #"越野跑|trail[ -]?run"#, options: [.caseInsensitive, .regularExpression]) != nil: self = .trailRunning
+        case _ where name.range(of: #"跑|treadmill|\b(run|running|jog|jogging|lsd)\b"#, options: [.caseInsensitive, .regularExpression]) != nil: self = .running
+        case let value where value.contains("騎") || value.contains("單車") || value.contains("自行車") || value.contains("cycl") || value.contains("bike"): self = .cycling
+        case let value where value.contains("泳") || value.contains("swim"): self = .swimming
+        case let value where ["健身", "重訓", "肌力", "力量", "壺鈴", "strength", "weightlifting"].contains(where: { value.contains($0) }): self = .strength
+        case let value where value.contains("登山") || value.contains("健行") || value.contains("hiking"): self = .hiking
+        case let value where value.contains("步行") || value.contains("走路") || value.contains("散步") || value.contains("walk"): self = .walking
+        case let value where value.contains("瑜伽") || value.contains("瑜珈") || value.contains("yoga"): self = .yoga
+        case let value where value.hasPrefix("休息") || value == "rest" || value == "rest day": self = .rest
+        default: return nil
+        }
     }
 }
 
@@ -162,8 +193,14 @@ struct COROSTraining: Codable {
                         activities: [COROSWorkout]?, sleep incomingSleep: [COROSSleep]? = nil) {
         guard schedule != nil || activities != nil || incomingSleep != nil else { return }
         if let schedule {
+            let previous = Dictionary(uniqueKeysWithValues: scheduled.map { ($0.id, $0) })
             scheduled.removeAll { dateRange.contains($0.date) }
-            scheduled.append(contentsOf: schedule.filter { dateRange.contains($0.date) })
+            for var workout in schedule where dateRange.contains(workout.date) {
+                if workout.scheduleSport == nil, let saved = previous[workout.id], saved.name == workout.name {
+                    workout.scheduleSport = saved.scheduleSport
+                }
+                scheduled.append(workout)
+            }
         }
         if let activities {
             var recent = Dictionary(uniqueKeysWithValues: completed.map { ($0.id, $0) })

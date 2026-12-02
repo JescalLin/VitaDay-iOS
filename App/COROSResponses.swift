@@ -12,7 +12,23 @@ enum COROSResponses {
         let hasMore: Bool
     }
 
-    static func schedule(_ response: String) throws -> [COROSWorkout] {
+    struct ScheduleEntry {
+        var workout: COROSWorkout
+        var planID: String?
+        var scheduledID: String?
+    }
+
+    struct PlanCourseKey: Hashable {
+        let date: String
+        let name: String
+    }
+
+    private struct Course: Decodable {
+        let courseName: String
+        let sportType: Int
+    }
+
+    static func schedule(_ response: String) throws -> [ScheduleEntry] {
         let lines = lines(in: response)
         if lines.first?.hasPrefix("No training schedule found") == true {
             return []
@@ -23,7 +39,7 @@ enum COROSResponses {
 
         var date: String?
         var nextWorkoutStartsAfterBlank = false
-        var workouts: [COROSWorkout] = []
+        var entries: [ScheduleEntry] = []
         for line in lines.dropFirst() {
             if line.utf8.count == 10, Plan.isDateKey(line) {
                 date = line
@@ -37,28 +53,72 @@ enum COROSResponses {
             }
             if line.hasPrefix("Use Plan ID") || line.hasPrefix("For standalone") { break }
             if line.hasPrefix("Distance:") || line.hasPrefix("Estimated Time:") || line.hasPrefix("Duration:") {
-                guard let index = workouts.indices.last, workouts[index].date == date else {
+                guard let index = entries.indices.last, entries[index].workout.date == date else {
                     throw COROSResponseError.unexpectedFormat
                 }
-                updateMetrics(&workouts[index], from: line)
+                updateMetrics(&entries[index].workout, from: line)
                 continue
             }
 
-            let metadata = ["Plan ID:", "idInPlan:", "Load:", "Sport Type:", "Sport:",
+            let metadata = ["Plan ID:", "idInPlan:", "Load:", "Sport Type:", "SportType:", "Sport:",
                             "Workout ID:", "Status:", "Estimated Load:"]
-            if metadata.contains(where: { line.hasPrefix($0) }) { continue }
-            if nextWorkoutStartsAfterBlank || workouts.last?.date != date {
-                let names = line.split(separator: ".", maxSplits: 1)
-                let name = names.count == 2 && Int(names[0]) != nil
-                    ? names[1].trimmingCharacters(in: .whitespaces) : line
-                workouts.append(COROSWorkout(id: "schedule-\(date)-\(workouts.count)", date: date, name: name))
+            if metadata.contains(where: { line.hasPrefix($0) }) {
+                guard let index = entries.indices.last, entries[index].workout.date == date else { continue }
+                if let planID = value("Plan ID:", in: line), let number = UInt64(planID), number > 0 {
+                    entries[index].planID = planID
+                }
+                if let scheduledID = value("idInPlan:", in: line), let number = UInt64(scheduledID), number > 0 {
+                    entries[index].scheduledID = scheduledID
+                }
+                if let sport = value("Sport Type:", in: line) ?? value("SportType:", in: line) ?? value("Sport:", in: line) {
+                    entries[index].workout.scheduleSport = Int(sport).flatMap { WorkoutSport(courseCode: $0) } ?? WorkoutSport(name: sport)
+                }
+                continue
+            }
+            let names = line.split(separator: ".", maxSplits: 1)
+            let numbered = names.count == 2 && Int(names[0]) != nil
+            if nextWorkoutStartsAfterBlank || entries.last?.workout.date != date || numbered {
+                let name = numbered ? names[1].trimmingCharacters(in: .whitespaces) : line
+                let workout = COROSWorkout(id: "schedule-\(date)-\(entries.count)", date: date, name: name)
+                entries.append(ScheduleEntry(workout: workout))
                 nextWorkoutStartsAfterBlank = false
             }
         }
-        guard !workouts.isEmpty, workouts.allSatisfy(\.isValid) else {
+        guard !entries.isEmpty, entries.allSatisfy({ $0.workout.isValid }) else {
             throw COROSResponseError.unexpectedFormat
         }
-        return workouts
+        for index in entries.indices {
+            let entry = entries[index]
+            if let scheduledID = entry.scheduledID {
+                entries[index].workout.id = "course-\(entry.workout.date)-\(entry.planID ?? "standalone")-\(scheduledID)"
+            }
+        }
+        guard Set(entries.map(\.workout.id)).count == entries.count else { throw COROSResponseError.unexpectedFormat }
+        return entries
+    }
+
+    static func planCourseSports(_ response: String) -> [PlanCourseKey: WorkoutSport] {
+        var date: String?
+        var matches: [PlanCourseKey: Set<WorkoutSport>] = [:]
+        for line in lines(in: response) {
+            if line.hasPrefix("Day ") {
+                let key = String(line.suffix(10))
+                date = Plan.isDateKey(key) ? key : nil
+            }
+            if let date, let course = course(in: line), let sport = WorkoutSport(courseCode: course.sportType) {
+                matches[PlanCourseKey(date: date, name: course.courseName), default: []].insert(sport)
+            }
+        }
+        return matches.compactMapValues { $0.count == 1 ? $0.first : nil }
+    }
+
+    static func scheduledCourseSport(_ response: String) -> WorkoutSport? {
+        lines(in: response).lazy.compactMap { course(in: $0) }.first.flatMap { WorkoutSport(courseCode: $0.sportType) }
+    }
+
+    private static func course(in line: String) -> Course? {
+        guard let payload = ["Course JSON:", "Workout JSON:"].first(where: { line.hasPrefix($0) }) else { return nil }
+        return try? JSONDecoder().decode(Course.self, from: Data(line.dropFirst(payload.count).utf8))
     }
 
     static func activityPage(_ response: String) throws -> ActivityPage {

@@ -2,7 +2,7 @@ import Foundation
 
 struct HealthReportItem: Codable, Identifiable {
     let id: String
-    let category: String
+    var category: String
     let name: String
     let unit: String
 
@@ -103,11 +103,13 @@ struct HealthReportItem: Codable, Identifiable {
     }()
 }
 
-enum HealthReportReference {
+enum HealthReportReference: Codable {
     case range(String, String)
     case lessThan(String)
     case atMost(String)
     case greaterThan(String)
+    case atLeast(String)
+    case text(String)
     case cea
     case negative
     case urineColor
@@ -120,6 +122,8 @@ enum HealthReportReference {
         case let .lessThan(value): return "< \(value)\(suffix)"
         case let .atMost(value): return "≤ \(value)\(suffix)"
         case let .greaterThan(value): return "> \(value)\(suffix)"
+        case let .atLeast(value): return "≥ \(value)\(suffix)"
+        case let .text(value): return value
         case .cea: return "非吸菸者 ≤ 5.0\(suffix)／吸菸者 ≤ 6.5\(suffix)"
         case .negative: return "陰性（−）"
         case .urineColor: return "黃色（Yellow）"
@@ -132,6 +136,7 @@ enum HealthReportReference {
         let value = result.folding(options: [.widthInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         switch self {
+        case .text: return false
         case .negative:
             return value.range(of: #"^(?:陽性|positive|pos|\+{1,4}|[1-4]\+)(?:\s*\((?:\+{1,4}|[1-4]\+)\))?$"#,
                                options: [.regularExpression, .caseInsensitive]) != nil
@@ -166,10 +171,11 @@ enum HealthReportReference {
         case let .lessThan(limit): return tooHigh(limit, inclusive: false)
         case let .atMost(limit): return tooHigh(limit, inclusive: true)
         case let .greaterThan(limit): return tooLow(limit, inclusive: false)
+        case let .atLeast(limit): return tooLow(limit, inclusive: true)
         // The app has no smoking-status field. Highlight only above both printed limits.
         case .cea: return tooHigh("6.5", inclusive: true)
         case .proteinCreatinine: return tooHigh("150", inclusive: false)
-        case .negative, .urineColor: return false
+        case .negative, .urineColor, .text: return false
         }
     }
 }
@@ -177,16 +183,83 @@ enum HealthReportReference {
 struct HealthReports: Codable {
     var customItems: [HealthReportItem] = []
     private(set) var results: [Int: [String: String]] = [:]
+    private(set) var categoryOrder: [String]?
+    private(set) var referenceOverrides: [String: HealthReportReference]?
+
+    static let standardCategories = orderedCategories(HealthReportItem.standard.map(\.category))
 
     var items: [HealthReportItem] { HealthReportItem.standard + customItems }
 
     var categories: [String] {
-        var seen = Set<String>()
-        return items.map(\.category).filter { seen.insert($0).inserted }
+        Self.orderedCategories((categoryOrder ?? []) + Self.standardCategories + customItems.map(\.category))
     }
 
-    func contains(name: String, in category: String) -> Bool {
-        items.contains { $0.category == category && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    private static func orderedCategories(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.filter { seen.insert($0).inserted }
+    }
+
+    func contains(name: String, in category: String, excluding id: String? = nil) -> Bool {
+        items.contains { $0.id != id && $0.category == category && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    func reference(for item: HealthReportItem) -> HealthReportReference? {
+        referenceOverrides?[item.id] ?? item.reference
+    }
+
+    mutating func saveItem(_ item: HealthReportItem, reference: HealthReportReference?) {
+        guard !contains(name: item.name, in: item.category, excluding: item.id) else { return }
+        if !HealthReportItem.standard.contains(where: { $0.id == item.id }) {
+            if let index = customItems.firstIndex(where: { $0.id == item.id }) {
+                if customItems[index].category != item.category { categoryOrder = categories }
+                customItems[index] = item
+            } else {
+                customItems.append(item)
+            }
+        }
+        if let reference {
+            if referenceOverrides == nil { referenceOverrides = [:] }
+            referenceOverrides?[item.id] = reference
+        } else {
+            referenceOverrides?.removeValue(forKey: item.id)
+            if referenceOverrides?.isEmpty == true { referenceOverrides = nil }
+        }
+    }
+
+    mutating func removeItem(_ id: String) {
+        guard customItems.contains(where: { $0.id == id }) else { return }
+        categoryOrder = categories
+        customItems.removeAll { $0.id == id }
+        referenceOverrides?.removeValue(forKey: id)
+        for year in Array(results.keys) { setResult("", itemID: id, year: year) }
+    }
+
+    mutating func setCategoryOrder(_ order: [String]) {
+        categoryOrder = Self.orderedCategories(order + categories)
+    }
+
+    mutating func saveCategory(_ name: String, replacing previous: String?) {
+        guard !name.isEmpty, !categories.contains(name) else { return }
+        guard let previous else {
+            categoryOrder = categories + [name]
+            return
+        }
+        guard categories.contains(previous), !Self.standardCategories.contains(previous) else { return }
+        categoryOrder = categories.map { $0 == previous ? name : $0 }
+        for index in customItems.indices where customItems[index].category == previous {
+            customItems[index].category = name
+        }
+    }
+
+    mutating func removeCategory(_ category: String, movingTo destination: String?) {
+        guard !Self.standardCategories.contains(category) else { return }
+        let assigned = customItems.indices.filter { customItems[$0].category == category }
+        if !assigned.isEmpty {
+            guard let destination, destination != category, categories.contains(destination),
+                  assigned.allSatisfy({ !contains(name: customItems[$0].name, in: destination) }) else { return }
+            for index in assigned { customItems[index].category = destination }
+        }
+        categoryOrder = categories.filter { $0 != category }
     }
 
     mutating func setResult(_ value: String, itemID: String, year: Int) {
@@ -199,7 +272,7 @@ struct HealthReports: Codable {
         }
     }
 
-    fileprivate static func decimalValue(_ text: String?) -> Decimal? {
+    static func decimalValue(_ text: String?) -> Decimal? {
         guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines),
               value.range(of: #"^[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$"#, options: .regularExpression) != nil,
               let number = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")), !number.isNaN
@@ -220,6 +293,8 @@ struct HealthReports: Codable {
             !$0.id.isEmpty && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
             !$0.category.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }) else { return false }
+        if let referenceOverrides, !Set(referenceOverrides.keys).isSubset(of: ids) { return false }
+        if let categoryOrder, Set(categoryOrder).count != categoryOrder.count || categoryOrder.contains("") { return false }
         return results.allSatisfy { year, values in
             (1...9999).contains(year) && values.allSatisfy { ids.contains($0.key) && !$0.value.isEmpty }
         }

@@ -26,6 +26,7 @@ struct DailyRecord: Codable, Identifiable {
 struct WorkoutArrangement {
     let title: String
     let fromCOROS: Bool
+    let sports: [WorkoutSport]
     var canCheckIn: Bool { fromCOROS || !title.hasPrefix("休息") }
 }
 
@@ -124,14 +125,19 @@ struct Plan: Codable {
         return DailyRecord(date: key, workout: workouts[day], entries: supplements.filter { $0.enabled && $0.days.contains(day) }.map { CheckEntry(item: $0) })
     }
 
-    func workoutArrangement(on date: Date) -> WorkoutArrangement {
+    func workoutArrangement(on date: Date, useRecordedLocal: Bool = true) -> WorkoutArrangement {
         let key = Self.key(date)
-        let names = corosTraining.scheduled.filter { $0.date == key }.map(\.name)
-        if !names.isEmpty {
-            return WorkoutArrangement(title: names.joined(separator: "、"), fromCOROS: true)
+        let scheduled = corosTraining.scheduled.filter { $0.date == key }
+        if !scheduled.isEmpty {
+            var seen = Set<WorkoutSport>()
+            let sports = scheduled.map { $0.scheduleSport ?? WorkoutSport(name: $0.name) ?? .other }
+                .filter { seen.insert($0).inserted }
+            return WorkoutArrangement(title: scheduled.map(\.name).joined(separator: "、"), fromCOROS: true, sports: sports)
         }
-        let local = (records[key]?.workout ?? workouts[Self.weekday(date)]).trimmingCharacters(in: .whitespacesAndNewlines)
-        return WorkoutArrangement(title: local.isEmpty ? "休息" : local, fromCOROS: false)
+        let recorded = useRecordedLocal ? records[key]?.workout : nil
+        let local = (recorded ?? workouts[Self.weekday(date)]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = local.isEmpty ? "休息" : local
+        return WorkoutArrangement(title: title, fromCOROS: false, sports: [WorkoutSport(name: title) ?? .other])
     }
 
     mutating func setWorkoutCompleted(_ completed: Bool, on date: Date, now: Date = Date()) {

@@ -187,6 +187,8 @@ import Foundation
 
             2026-12-10
             Easy run
+            idInPlan: 3
+            Sport Type: running
             Estimated Time: 36:15
 
             Use Plan ID with queryTrainingPlanDetails.
@@ -200,8 +202,22 @@ import Foundation
                LabelId: 12345 | SportType: 100
             """)
         let activities = page.activities
-        precondition(schedule.count == 2 && schedule[0].distanceKM == 13.5 && schedule[0].durationSeconds == 5_700)
-        precondition(schedule[1].distanceKM == nil && schedule[1].durationSeconds == 2_175)
+        precondition(schedule.count == 2 && schedule[0].workout.distanceKM == 13.5 && schedule[0].workout.durationSeconds == 5_700)
+        precondition(schedule[0].planID == "123" && schedule[0].scheduledID == "2")
+        precondition(schedule[1].workout.durationSeconds == 2_175 && schedule[1].workout.scheduleSport == .running)
+        let sports = COROSResponses.planCourseSports("""
+            Day 4 - 2026-12-09
+            Course JSON: {"courseName":"Tempo","sportType":4}
+            Course JSON: {"courseName":"E 1H","sportType":1}
+            Day 5 - 2026-12-10
+            Course JSON: {"courseName":"Tempo","sportType":2}
+            """)
+        precondition(sports[.init(date: "2026-12-09", name: "Tempo")] == .strength)
+        precondition(sports[.init(date: "2026-12-09", name: "E 1H")] == .running)
+        precondition(sports[.init(date: "2026-12-10", name: "Tempo")] == .cycling)
+        precondition(COROSResponses.scheduledCourseSport("""
+            Course JSON: {"courseName":"Session 5","sportType":3}
+            """) == .swimming)
         precondition(activities.count == 1 && activities[0].distanceKM == 6.01 && activities[0].durationSeconds == 3_180)
         precondition(activities[0].sportType == 100 && activities[0].isRunning && !page.hasMore)
         let rest = try COROSResponses.schedule("\"No training schedule found.\"")
@@ -219,12 +235,15 @@ import Foundation
         plan.bodyMeasurements = [BodyMeasurement(heightCM: 170.5), BodyMeasurement(weightKG: 61.2)]
         plan.hydration.dailyGoal = 2_350
         for _ in 0..<2 {
-            plan.corosTraining.merge(schedule: schedule, covering: "2026-12-09"..."2026-12-10", activities: activities)
+            plan.corosTraining.merge(schedule: schedule.map(\.workout), covering: "2026-12-09"..."2026-12-10", activities: activities)
         }
         var updatedActivity = activities[0]
         updatedActivity.distanceKM = 6.25
         plan.corosTraining.merge(schedule: nil, covering: "2026-12-07"..."2026-12-07", activities: [updatedActivity])
-        plan.corosTraining.merge(schedule: rest, covering: "2026-12-09"..."2026-12-09", activities: noActivities)
+        plan.corosTraining.merge(schedule: rest.map(\.workout), covering: "2026-12-09"..."2026-12-09", activities: noActivities)
+        var withoutDetails = schedule[1].workout
+        withoutDetails.scheduleSport = nil
+        plan.corosTraining.merge(schedule: [withoutDetails], covering: "2026-12-10"..."2026-12-10", activities: nil)
         plan.corosTraining.activityHistoryStart = "2025-12-04"
         plan.corosTraining.activitySyncThrough = "2026-12-08"
         let copy = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(plan))
@@ -232,6 +251,7 @@ import Foundation
         precondition(copy.bodyMeasurements.compactMap(\.heightCM) == [170.5])
         precondition(copy.bodyMeasurements.compactMap(\.weightKG) == [61.2])
         precondition(copy.corosTraining.scheduled.map(\.date) == ["2026-12-10"])
+        precondition(copy.corosTraining.scheduled.first?.scheduleSport == .running)
         precondition(copy.corosTraining.completed.count == 1)
         precondition(RunningMileage(activities: copy.corosTraining.completed).byDay["2026-12-07"] == 6.25)
         precondition(copy.corosTraining.activityHistoryStart == "2025-12-04")
@@ -341,8 +361,8 @@ import Foundation
         plan.workouts[Plan.weekday(tomorrow)] = "跑步"
         plan.corosTraining.scheduled = [
             COROSWorkout(id: "coros-plan", date: yesterdayKey, name: "輕鬆跑"),
-            COROSWorkout(id: "tempo", date: key, name: "節奏跑"),
-            COROSWorkout(id: "stretch", date: key, name: "伸展")
+            COROSWorkout(id: "tempo", date: key, name: "節奏跑", scheduleSport: .cycling),
+            COROSWorkout(id: "stretch", date: key, name: "伸展", scheduleSport: .strength)
         ]
         plan.corosTraining.completed = [COROSWorkout(id: "activity", date: key, name: "室外跑步")]
         plan.corosTraining.sleep = [
@@ -354,6 +374,7 @@ import Foundation
         plan.setWorkoutCompleted(true, on: today, now: today.addingTimeInterval(60))
         precondition(plan.workoutCheckIns[key]?.title == "節奏跑、伸展")
         precondition(plan.workoutArrangement(on: tomorrow).title == "跑步")
+        precondition(plan.workoutArrangement(on: today, useRecordedLocal: false).sports == [.cycling, .strength])
         precondition(Plan.weekDates(containing: yesterday).map(Plan.key).last == yesterdayKey)
         let week = Plan.weekDates(containing: tomorrow)
         precondition(week.count == 7 && week.map(Plan.key).first == key && week.map(Plan.weekday).last == 6)
@@ -410,7 +431,7 @@ import Foundation
     private static func testHealthReports() throws {
         var plan = Plan()
         let custom = HealthReportItem(id: "custom-1", category: "自訂分類", name: "新項目", unit: "分")
-        plan.healthReports.customItems.append(custom)
+        plan.healthReports.saveItem(custom, reference: .range("1", "2"))
         plan.healthReports.setResult(" 1.08 ", itemID: custom.id, year: 2024)
         plan.healthReports.setResult("1.10", itemID: custom.id, year: 2026)
         plan.healthReports.setResult(">60", itemID: "egfr", year: 2026)
@@ -418,6 +439,16 @@ import Foundation
         let data = try JSONEncoder().encode(plan)
         var copy = try JSONDecoder().decode(Plan.self, from: data).healthReports
         precondition(copy.isValid && copy.categories.last == custom.category && copy.contains(name: "新項目", in: "自訂分類"))
+        precondition(copy.reference(for: custom)?.isOutside("2.1", unit: custom.unit) == true)
+        copy.saveCategory("新分類名稱", replacing: custom.category)
+        copy.setCategoryOrder(["新分類名稱"] + copy.categories.filter { $0 != "新分類名稱" })
+        precondition(copy.categories.first == "新分類名稱" && !copy.categories.contains(custom.category))
+        copy.removeCategory("新分類名稱", movingTo: nil)
+        precondition(copy.categories.contains("新分類名稱"))
+        let destination = HealthReports.standardCategories[0]
+        copy.removeCategory("新分類名稱", movingTo: destination)
+        precondition(!copy.categories.contains("新分類名稱") && copy.customItems.first?.category == destination)
+        precondition(copy.results[2024]?[custom.id] == "1.08")
         precondition(copy.results[2026]?["egfr"] == ">60" && copy.results[2026]?["chest-xray"] == "無明顯異常")
         precondition(HealthReports.difference(copy.results[2026]?[custom.id], comparedTo: copy.results[2024]?[custom.id]) == "+0.02")
         precondition(HealthReports.difference("1.020", comparedTo: "1.021") == "-0.001")
@@ -442,8 +473,15 @@ import Foundation
         precondition(outside("urine-color", "Red") && !outside("urine-color", "淡黃色"))
         precondition(outside("pc-ratio", "150") && !outside("pc-ratio", "Normal"))
         precondition(!outside("t-bil", "未檢查") && !outside("t-bil", nil) && items[custom.id]?.reference == nil)
+        let standard = items["t-bil"]!
+        copy.saveItem(standard, reference: .atLeast("0.8"))
+        precondition(copy.reference(for: standard)?.isOutside("0.2", unit: standard.unit) == true)
+        copy.saveItem(standard, reference: nil)
+        precondition(copy.reference(for: standard)?.isOutside("0.2", unit: standard.unit) == false)
         copy.setResult(" ", itemID: custom.id, year: 2024)
         precondition(copy.results[2024] == nil && copy.results[2026]?[custom.id] == "1.10")
+        copy.removeItem(custom.id)
+        precondition(copy.isValid && copy.results[2026]?[custom.id] == nil && copy.reference(for: custom) == nil)
         copy.setResult("3", itemID: "unknown-id", year: 2024)
         precondition(!copy.isValid)
     }
@@ -465,7 +503,8 @@ import Foundation
         precondition(unchanged.map(\.day) == [Plan.key(start)])
 
         let custom = HealthReportItem(id: "backup-item", category: "健檢", name: "自訂指標", unit: "分")
-        plan.healthReports.customItems.append(custom)
+        plan.healthReports.saveItem(custom, reference: .atMost("8"))
+        plan.healthReports.setCategoryOrder([custom.category])
         plan.healthReports.setResult("7", itemID: custom.id, year: 2024)
         plan.healthReports.setResult("0.5", itemID: "d-bil", year: 2024)
         let edited = try encoder.encode(plan)
@@ -474,6 +513,8 @@ import Foundation
         precondition(sameDay.count == 1)
         let copy = try JSONDecoder().decode(Plan.self, from: backups.contents(of: sameDay[0]))
         precondition(copy.isValid && copy.healthReports.customItems.first?.name == custom.name)
+        precondition(copy.healthReports.categories.first == custom.category)
+        precondition(copy.healthReports.reference(for: custom)?.isOutside("9", unit: custom.unit) == true)
         let results = copy.healthReports.results[2024]
         let bilirubin = copy.healthReports.items.first { $0.id == "d-bil" }!
         precondition(results?[custom.id] == "7" && results?[bilirubin.id] == "0.5")
