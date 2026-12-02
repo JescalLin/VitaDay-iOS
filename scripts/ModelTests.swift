@@ -27,6 +27,7 @@ import Foundation
         try testCOROSSleepSync()
         try testWorkoutCheckInsAndHistory(today: monday)
         try testHealthReports()
+        try testInBodyReports()
         testRunningMileageAndHistoryRanges(today: monday)
         try testAutomaticBackups(start: monday)
         print("Model tests passed")
@@ -39,6 +40,7 @@ import Foundation
         legacy.removeValue(forKey: "reminders")
         legacy.removeValue(forKey: "bodyMeasurements")
         legacy.removeValue(forKey: "healthReports")
+        legacy.removeValue(forKey: "inBodyReports")
         legacy.removeValue(forKey: "corosTraining")
         legacy.removeValue(forKey: "workoutCheckIns")
         let legacyData = try JSONSerialization.data(withJSONObject: legacy)
@@ -50,6 +52,7 @@ import Foundation
         precondition(restored.reminderRequests.isEmpty)
         precondition(restored.bodyMeasurements.isEmpty && restored.corosTraining.completed.isEmpty)
         precondition(restored.healthReports.results.isEmpty && restored.healthReports.customItems.isEmpty)
+        precondition(restored.inBodyReports.results.isEmpty && restored.inBodyReports.customItems.isEmpty)
         precondition(restored.workoutCheckIns.isEmpty)
         precondition(restored.hydration.dailyGoal == Hydration.defaultDailyGoal)
 
@@ -432,10 +435,10 @@ import Foundation
         var plan = Plan()
         let custom = HealthReportItem(id: "custom-1", category: "自訂分類", name: "新項目", unit: "分")
         plan.healthReports.saveItem(custom, reference: .range("1", "2"))
-        plan.healthReports.setResult(" 1.08 ", itemID: custom.id, year: 2024)
-        plan.healthReports.setResult("1.10", itemID: custom.id, year: 2026)
-        plan.healthReports.setResult(">60", itemID: "egfr", year: 2026)
-        plan.healthReports.setResult("無明顯異常", itemID: "chest-xray", year: 2026)
+        plan.healthReports.setResult(" 1.08 ", itemID: custom.id, on: 2024)
+        plan.healthReports.setResult("1.10", itemID: custom.id, on: 2026)
+        plan.healthReports.setResult(">60", itemID: "egfr", on: 2026)
+        plan.healthReports.setResult("無明顯異常", itemID: "chest-xray", on: 2026)
         let data = try JSONEncoder().encode(plan)
         var copy = try JSONDecoder().decode(Plan.self, from: data).healthReports
         precondition(copy.isValid && copy.categories.last == custom.category && copy.contains(name: "新項目", in: "自訂分類"))
@@ -478,12 +481,45 @@ import Foundation
         precondition(copy.reference(for: standard)?.isOutside("0.2", unit: standard.unit) == true)
         copy.saveItem(standard, reference: nil)
         precondition(copy.reference(for: standard)?.isOutside("0.2", unit: standard.unit) == false)
-        copy.setResult(" ", itemID: custom.id, year: 2024)
+        copy.setResult(" ", itemID: custom.id, on: 2024)
         precondition(copy.results[2024] == nil && copy.results[2026]?[custom.id] == "1.10")
         copy.removeItem(custom.id)
         precondition(copy.isValid && copy.results[2026]?[custom.id] == nil && copy.reference(for: custom) == nil)
-        copy.setResult("3", itemID: "unknown-id", year: 2024)
+        copy.setResult("3", itemID: "unknown-id", on: 2024)
         precondition(!copy.isValid)
+    }
+
+    private static func testInBodyReports() throws {
+        var plan = Plan()
+        let first = "2026-11-15"
+        let second = "2026-11-30"
+        let custom = HealthReportItem(id: "inbody-custom-1", category: "我的量測", name: "腿圍", unit: "cm")
+        plan.inBodyReports.saveItem(custom, reference: .atLeast("40"))
+        plan.inBodyReports.setCategoryOrder([custom.category])
+        plan.inBodyReports.setResult("28.4", itemID: "inbody-skeletal-muscle", on: first)
+        plan.inBodyReports.setResult("29.1", itemID: "inbody-skeletal-muscle", on: second)
+        plan.inBodyReports.setResult(" 42 ", itemID: custom.id, on: second)
+        plan.healthReports.setResult("61", itemID: "weight", on: 2026)
+
+        // The annual JSON still uses the same year-keyed object for existing exports.
+        let data = try JSONEncoder().encode(plan)
+        var raw = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        let annual = raw["healthReports"] as? [String: Any]
+        precondition((annual?["results"] as? [String: [String: String]])?["2026"]?["weight"] == "61")
+        let copy = try JSONDecoder().decode(Plan.self, from: data)
+        precondition(copy.isValid && copy.healthReports.results[2026]?["weight"] == "61")
+        raw.removeValue(forKey: "inBodyReports")
+        let older = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: raw))
+        precondition(older.isValid && older.healthReports.results == copy.healthReports.results && older.inBodyReports.results.isEmpty)
+        var report = copy.inBodyReports
+        precondition(report.results.count == 2 && report.results[second]?[custom.id] == "42")
+        precondition(report.categories.first == custom.category && report.reference(for: custom)?.label(unit: "cm") == "≥ 40 cm")
+        precondition(InBodyReports.difference(report.results[second]?["inbody-skeletal-muscle"],
+                                              comparedTo: report.results[first]?["inbody-skeletal-muscle"]) == "+0.7")
+        report.setResult("", itemID: "inbody-skeletal-muscle", on: first)
+        precondition(report.results[first] == nil && report.results[second]?.count == 2)
+        report.setResult("29", itemID: "inbody-skeletal-muscle", on: "2026-02-30")
+        precondition(!report.isValid)
     }
 
     private static func testAutomaticBackups(start: Date) throws {
@@ -505,14 +541,16 @@ import Foundation
         let custom = HealthReportItem(id: "backup-item", category: "健檢", name: "自訂指標", unit: "分")
         plan.healthReports.saveItem(custom, reference: .atMost("8"))
         plan.healthReports.setCategoryOrder([custom.category])
-        plan.healthReports.setResult("7", itemID: custom.id, year: 2024)
-        plan.healthReports.setResult("0.5", itemID: "d-bil", year: 2024)
+        plan.healthReports.setResult("7", itemID: custom.id, on: 2024)
+        plan.healthReports.setResult("0.5", itemID: "d-bil", on: 2024)
+        plan.inBodyReports.setResult("30.2", itemID: "inbody-skeletal-muscle", on: Plan.key(start))
         let edited = try encoder.encode(plan)
         try backups.record(edited, on: start)
         let sameDay = try backups.snapshots()
         precondition(sameDay.count == 1)
         let copy = try JSONDecoder().decode(Plan.self, from: backups.contents(of: sameDay[0]))
         precondition(copy.isValid && copy.healthReports.customItems.first?.name == custom.name)
+        precondition(copy.inBodyReports.results[Plan.key(start)]?["inbody-skeletal-muscle"] == "30.2")
         precondition(copy.healthReports.categories.first == custom.category)
         precondition(copy.healthReports.reference(for: custom)?.isOutside("9", unit: custom.unit) == true)
         let results = copy.healthReports.results[2024]

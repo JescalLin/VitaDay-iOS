@@ -23,7 +23,7 @@ jobs:
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
       - name: Test data model
         run: |
-          swiftc App/Models.swift Shared/HealthReports.swift Shared/WellnessRecords.swift Shared/PlanBackups.swift App/COROSResponses.swift scripts/ModelTests.swift -o /tmp/ritual-tests
+          swiftc App/Models.swift Shared/HealthReports.swift Shared/InBodyReports.swift Shared/WellnessRecords.swift Shared/PlanBackups.swift App/COROSResponses.swift scripts/ModelTests.swift -o /tmp/ritual-tests
           /tmp/ritual-tests
       - name: Build signed device IPA
         id: signed_ipa

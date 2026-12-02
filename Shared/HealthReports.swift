@@ -180,15 +180,30 @@ enum HealthReportReference: Codable {
     }
 }
 
-struct HealthReports: Codable {
+protocol MeasurementReportCatalog {
+    associatedtype RecordKey: Hashable & Codable
+    static var items: [HealthReportItem] { get }
+    static func isValidKey(_ key: RecordKey) -> Bool
+    static func displayKey(_ key: RecordKey) -> String
+}
+
+enum AnnualHealthReportCatalog: MeasurementReportCatalog {
+    static let items = HealthReportItem.standard
+    static func isValidKey(_ key: Int) -> Bool { (1...9999).contains(key) }
+    static func displayKey(_ key: Int) -> String { "\(key) 年" }
+}
+
+typealias HealthReports = MeasurementReports<AnnualHealthReportCatalog>
+
+struct MeasurementReports<Catalog: MeasurementReportCatalog>: Codable {
     var customItems: [HealthReportItem] = []
-    private(set) var results: [Int: [String: String]] = [:]
+    private(set) var results: [Catalog.RecordKey: [String: String]] = [:]
     private(set) var categoryOrder: [String]?
     private(set) var referenceOverrides: [String: HealthReportReference]?
 
-    static let standardCategories = orderedCategories(HealthReportItem.standard.map(\.category))
+    static var standardCategories: [String] { orderedCategories(Catalog.items.map(\.category)) }
 
-    var items: [HealthReportItem] { HealthReportItem.standard + customItems }
+    var items: [HealthReportItem] { Catalog.items + customItems }
 
     var categories: [String] {
         Self.orderedCategories((categoryOrder ?? []) + Self.standardCategories + customItems.map(\.category))
@@ -209,7 +224,7 @@ struct HealthReports: Codable {
 
     mutating func saveItem(_ item: HealthReportItem, reference: HealthReportReference?) {
         guard !contains(name: item.name, in: item.category, excluding: item.id) else { return }
-        if !HealthReportItem.standard.contains(where: { $0.id == item.id }) {
+        if !Catalog.items.contains(where: { $0.id == item.id }) {
             if let index = customItems.firstIndex(where: { $0.id == item.id }) {
                 if customItems[index].category != item.category { categoryOrder = categories }
                 customItems[index] = item
@@ -231,7 +246,7 @@ struct HealthReports: Codable {
         categoryOrder = categories
         customItems.removeAll { $0.id == id }
         referenceOverrides?.removeValue(forKey: id)
-        for year in Array(results.keys) { setResult("", itemID: id, year: year) }
+        for key in Array(results.keys) { setResult("", itemID: id, on: key) }
     }
 
     mutating func setCategoryOrder(_ order: [String]) {
@@ -262,13 +277,13 @@ struct HealthReports: Codable {
         categoryOrder = categories.filter { $0 != category }
     }
 
-    mutating func setResult(_ value: String, itemID: String, year: Int) {
+    mutating func setResult(_ value: String, itemID: String, on key: Catalog.RecordKey) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            results[year]?.removeValue(forKey: itemID)
-            if results[year]?.isEmpty == true { results.removeValue(forKey: year) }
+            results[key]?.removeValue(forKey: itemID)
+            if results[key]?.isEmpty == true { results.removeValue(forKey: key) }
         } else {
-            results[year, default: [:]][itemID] = trimmed
+            results[key, default: [:]][itemID] = trimmed
         }
     }
 
@@ -295,8 +310,8 @@ struct HealthReports: Codable {
         }) else { return false }
         if let referenceOverrides, !Set(referenceOverrides.keys).isSubset(of: ids) { return false }
         if let categoryOrder, Set(categoryOrder).count != categoryOrder.count || categoryOrder.contains("") { return false }
-        return results.allSatisfy { year, values in
-            (1...9999).contains(year) && values.allSatisfy { ids.contains($0.key) && !$0.value.isEmpty }
+        return results.allSatisfy { key, values in
+            Catalog.isValidKey(key) && values.allSatisfy { ids.contains($0.key) && !$0.value.isEmpty }
         }
     }
 }

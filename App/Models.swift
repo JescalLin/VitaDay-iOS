@@ -45,6 +45,7 @@ struct Plan: Codable {
     var reminders = ReminderSettings()
     var bodyMeasurements: [BodyMeasurement] = []
     var healthReports = HealthReports()
+    var inBodyReports = InBodyReports()
     var corosTraining = COROSTraining()
 
     init() {}
@@ -62,6 +63,7 @@ struct Plan: Codable {
         reminders = try values.decodeIfPresent(ReminderSettings.self, forKey: .reminders) ?? ReminderSettings()
         bodyMeasurements = try values.decodeIfPresent([BodyMeasurement].self, forKey: .bodyMeasurements) ?? []
         healthReports = try values.decodeIfPresent(HealthReports.self, forKey: .healthReports) ?? HealthReports()
+        inBodyReports = try values.decodeIfPresent(InBodyReports.self, forKey: .inBodyReports) ?? InBodyReports()
         corosTraining = try values.decodeIfPresent(COROSTraining.self, forKey: .corosTraining) ?? COROSTraining()
     }
 
@@ -228,7 +230,7 @@ extension Plan {
     var isValid: Bool {
         guard version == 1, workouts.count == 7, Set(categories).count == categories.count, Set(supplements.map(\.id)).count == supplements.count else { return false }
         guard supplements.allSatisfy({ s in !s.name.isEmpty && categories.contains(s.category) && s.days.allSatisfy{ (0...6).contains($0) } }) else { return false }
-        guard hydration.isValid, reminders.isValid, healthReports.isValid else { return false }
+        guard hydration.isValid, reminders.isValid, healthReports.isValid, inBodyReports.isValid else { return false }
         guard Set(bodyMeasurements.map(\.id)).count == bodyMeasurements.count,
               bodyMeasurements.allSatisfy(\.isValid), corosTraining.isValid else { return false }
         guard workoutCheckIns.allSatisfy({ key, checkIn in

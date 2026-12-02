@@ -35,10 +35,15 @@ struct HealthReportsView: View {
                 } label: {
                     Label("身高與體重", systemImage: "scalemass")
                 }
+                NavigationLink {
+                    InBodyReportsView()
+                } label: {
+                    Label("InBody", systemImage: "figure.stand")
+                }
             }
             Section("檢查分類") {
                 NavigationLink {
-                    ManageHealthReportCategories()
+                    ManageHealthReportCategories(reportsKey: \Plan.healthReports)
                 } label: {
                     Label("管理分類與排序", systemImage: "line.3.horizontal")
                 }
@@ -46,7 +51,8 @@ struct HealthReportsView: View {
                     let items = reports.items.filter { $0.category == category }
                     let count = items.filter { reports.results[year]?[$0.id] != nil }.count
                     NavigationLink {
-                        HealthReportCategoryView(category: category, year: year, baseline: baseline)
+                        MeasurementReportCategoryView(reportsKey: \Plan.healthReports, category: category,
+                                                      record: year, baseline: baseline)
                     } label: {
                         LabeledContent(category, value: "\(count)/\(items.count)")
                     }
@@ -59,28 +65,39 @@ struct HealthReportsView: View {
             Button { addingItem = true } label: { Image(systemName: "plus") }
                 .accessibilityLabel("新增自訂檢查項目")
         }
-        .sheet(isPresented: $addingItem) { EditHealthReportItem(category: HealthReports.standardCategories[0]) }
+        .sheet(isPresented: $addingItem) {
+            EditHealthReportItem(reportsKey: \Plan.healthReports, category: HealthReports.standardCategories[0])
+        }
     }
 }
 
-private struct HealthReportCategoryView: View {
+struct MeasurementReportCategoryView<Catalog: MeasurementReportCatalog>: View {
     @EnvironmentObject private var store: Store
+    let reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>
     let category: String
-    let year: Int
-    let baseline: Int?
+    let record: Catalog.RecordKey
+    let baseline: Catalog.RecordKey?
     @State private var editing = false
     @State private var addingItem = false
     @State private var editingItem: HealthReportItem?
     @State private var deletingItem: HealthReportItem?
 
+    init(reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>, category: String,
+         record: Catalog.RecordKey, baseline: Catalog.RecordKey?) {
+        self.reportsKey = reportsKey
+        self.category = category
+        self.record = record
+        self.baseline = baseline
+    }
+
     var body: some View {
-        let reports = store.plan.healthReports
+        let reports = store.plan[keyPath: reportsKey]
         let items = reports.items.filter { $0.category == category }
-        let values = reports.results[year] ?? [:]
+        let values = reports.results[record] ?? [:]
         List {
             Section {
                 Button { editing = true } label: {
-                    Label("填寫 \(String(year)) 年結果", systemImage: "square.and.pencil")
+                    Label("填寫 \(Catalog.displayKey(record)) 結果", systemImage: "square.and.pencil")
                 }
             }
             ForEach(items) { item in
@@ -89,7 +106,7 @@ private struct HealthReportCategoryView: View {
                     Text(item.name).font(.headline)
                     if !item.unit.isEmpty { Text(item.unit).font(.caption).foregroundStyle(.secondary) }
                     HealthReportReferenceLabel(item: item, reference: reports.reference(for: item))
-                    resultRow(year, value: current, item: item)
+                    resultRow(record, value: current, item: item)
                     if let baseline {
                         let previous = reports.results[baseline]?[item.id]
                         resultRow(baseline, value: previous, item: item)
@@ -115,26 +132,29 @@ private struct HealthReportCategoryView: View {
         .navigationTitle(category)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
-            EditHealthReportResults(year: year, category: category, values: values)
+            EditMeasurementReportResults(reportsKey: reportsKey, record: record, category: category, values: values)
         }
-        .sheet(isPresented: $addingItem) { EditHealthReportItem(category: category) }
+        .sheet(isPresented: $addingItem) {
+            EditHealthReportItem(reportsKey: reportsKey, category: category)
+        }
         .sheet(item: $editingItem) { item in
-            EditHealthReportItem(category: category, item: item, customReference: reports.referenceOverrides?[item.id])
+            EditHealthReportItem(reportsKey: reportsKey, category: category, item: item,
+                                 customReference: reports.referenceOverrides?[item.id])
         }
         .confirmationDialog("刪除檢查項目？", isPresented: Binding(
             get: { deletingItem != nil }, set: { if !$0 { deletingItem = nil } }
         ), titleVisibility: .visible, presenting: deletingItem) { item in
             Button("刪除「\(item.name)」", role: .destructive) {
-                store.update(reloadWidgets: false) { $0.healthReports.removeItem(item.id) }
+                store.update(reloadWidgets: false) { $0[keyPath: reportsKey].removeItem(item.id) }
             }
         } message: { _ in
-            Text("此項目的參考值與所有年度結果也會一併刪除。")
+            Text("此項目的參考值與所有紀錄也會一併刪除。")
         }
     }
 
-    private func resultRow(_ year: Int, value: String?, item: HealthReportItem) -> some View {
-        let outside = store.plan.healthReports.reference(for: item)?.isOutside(value, unit: item.unit) == true
-        return LabeledContent(String(year)) {
+    private func resultRow(_ key: Catalog.RecordKey, value: String?, item: HealthReportItem) -> some View {
+        let outside = store.plan[keyPath: reportsKey].reference(for: item)?.isOutside(value, unit: item.unit) == true
+        return LabeledContent(Catalog.displayKey(key)) {
             Text(value ?? "未填寫")
                 .foregroundStyle(outside ? Color.red : Color.secondary)
                 .accessibilityLabel(outside ? "\(value ?? "")，超出參考範圍" : (value ?? "未填寫"))
@@ -155,24 +175,27 @@ private struct HealthReportReferenceLabel: View {
     }
 }
 
-private struct EditHealthReportResults: View {
+private struct EditMeasurementReportResults<Catalog: MeasurementReportCatalog>: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
-    let year: Int
+    let reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>
+    let record: Catalog.RecordKey
     let category: String
     @State private var original: [String: String]
     @State private var draft: [String: String]
     @State private var referenceItem: HealthReportItem?
 
-    init(year: Int, category: String, values: [String: String]) {
-        self.year = year
+    init(reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>, record: Catalog.RecordKey,
+         category: String, values: [String: String]) {
+        self.reportsKey = reportsKey
+        self.record = record
         self.category = category
         _original = State(initialValue: values)
         _draft = State(initialValue: values)
     }
 
     var body: some View {
-        let reports = store.plan.healthReports
+        let reports = store.plan[keyPath: reportsKey]
         let items = reports.items.filter { $0.category == category }
         NavigationStack {
             Form {
@@ -211,14 +234,14 @@ private struct EditHealthReportResults: View {
                 } header: {
                     Text(category)
                 } footer: {
-                    Text("可輸入數字、帶有大於或小於符號的結果，或報告上的文字。清空欄位即可移除該年度的值。")
+                    Text("可輸入數字、帶有大於或小於符號的結果，或報告上的文字。清空欄位即可移除這筆紀錄的值。")
                 }
             }
-            .navigationTitle("\(String(year)) 年健檢")
+            .navigationTitle(Catalog.displayKey(record))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $referenceItem) { item in
-                EditHealthReportItem(category: category, item: item,
-                                     customReference: store.plan.healthReports.referenceOverrides?[item.id],
+                EditHealthReportItem(reportsKey: reportsKey, category: category, item: item,
+                                     customReference: reports.referenceOverrides?[item.id],
                                      referenceOnly: true)
             }
             .toolbar {
@@ -228,7 +251,7 @@ private struct EditHealthReportResults: View {
                         let changed = items.filter { original[$0.id] != draft[$0.id] }
                         if changed.isEmpty || store.update(reloadWidgets: false, { plan in
                             for item in changed {
-                                plan.healthReports.setResult(draft[item.id] ?? "", itemID: item.id, year: year)
+                                plan[keyPath: reportsKey].setResult(draft[item.id] ?? "", itemID: item.id, on: record)
                             }
                         }) { dismiss() }
                     }
@@ -238,9 +261,10 @@ private struct EditHealthReportResults: View {
     }
 }
 
-private struct EditHealthReportItem: View {
+struct EditHealthReportItem<Catalog: MeasurementReportCatalog>: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
+    private let reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>
     private let item: HealthReportItem?
     private let referenceOnly: Bool
     @State private var name: String
@@ -251,8 +275,10 @@ private struct EditHealthReportItem: View {
     @State private var upper = ""
     @State private var referenceText = ""
 
-    init(category: String, item: HealthReportItem? = nil, customReference: HealthReportReference? = nil,
+    init(reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>, category: String,
+         item: HealthReportItem? = nil, customReference: HealthReportReference? = nil,
          referenceOnly: Bool = false) {
+        self.reportsKey = reportsKey
         self.item = item
         self.referenceOnly = referenceOnly
         _name = State(initialValue: item?.name ?? "")
@@ -272,10 +298,10 @@ private struct EditHealthReportItem: View {
     }
 
     var body: some View {
-        let reports = store.plan.healthReports
+        let reports = store.plan[keyPath: reportsKey]
         let title = trimmed(name)
         let group = category.isEmpty ? trimmed(newCategory) : category
-        let standard = item.map { current in HealthReportItem.standard.contains { $0.id == current.id } } ?? false
+        let standard = item.map { current in Catalog.items.contains { $0.id == current.id } } ?? false
         let duplicate = !standard && reports.contains(name: title, in: group, excluding: item?.id)
         let minText = trimmed(lower)
         let maxText = trimmed(upper)
@@ -317,7 +343,11 @@ private struct EditHealthReportItem: View {
                 } header: {
                     Text("自訂參考值")
                 } footer: {
-                    Text("數值可只填一側，超出範圍會標紅。文字會顯示在結果旁。全部留白可清除自訂值，並恢復報告原始參考值。")
+                    if item?.reference != nil {
+                        Text("數值可只填一側，超出範圍會標紅。全部留白可恢復報告原始參考值。")
+                    } else {
+                        Text("數值可只填一側，超出範圍會標紅。文字會顯示在結果旁。")
+                    }
                 }
             }
             .navigationTitle(standard ? "設定參考值" : referenceOnly ? "設定單位與參考值" : item == nil ? "新增檢查項目" : "編輯檢查項目")
@@ -336,7 +366,7 @@ private struct EditHealthReportItem: View {
                         case (nil, nil): reference = note.isEmpty ? nil : .text(note)
                         }
                         if store.update(reloadWidgets: false, { plan in
-                            plan.healthReports.saveItem(updated, reference: reference)
+                            plan[keyPath: reportsKey].saveItem(updated, reference: reference)
                         }) { dismiss() }
                     }
                     .disabled(title.isEmpty || group.isEmpty || duplicate || !validReference)
@@ -358,12 +388,17 @@ private struct EditHealthReportItem: View {
     }
 }
 
-private struct ManageHealthReportCategories: View {
+struct ManageHealthReportCategories<Catalog: MeasurementReportCatalog>: View {
     @EnvironmentObject private var store: Store
+    let reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>
     @State private var sorting: EditMode = .inactive
     @State private var editing: Category?
     @State private var deleting: Category?
     @State private var name = ""
+
+    init(reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>) {
+        self.reportsKey = reportsKey
+    }
 
     private struct Category: Identifiable {
         let name: String
@@ -371,13 +406,13 @@ private struct ManageHealthReportCategories: View {
     }
 
     var body: some View {
-        let categories = store.plan.healthReports.categories
+        let categories = store.plan[keyPath: reportsKey].categories
         List {
             Section {
                 ForEach(categories, id: \.self) { category in
                     Text(category)
                         .swipeActions(allowsFullSwipe: false) {
-                            if !HealthReports.standardCategories.contains(category) {
+                            if !MeasurementReports<Catalog>.standardCategories.contains(category) {
                                 Button("刪除", role: .destructive) { deleting = Category(name: category) }
                                 Button("重新命名") {
                                     name = category
@@ -390,7 +425,7 @@ private struct ManageHealthReportCategories: View {
                 .onMove { offsets, destination in
                     var order = categories
                     order.move(fromOffsets: offsets, toOffset: destination)
-                    store.update(reloadWidgets: false) { $0.healthReports.setCategoryOrder(order) }
+                    store.update(reloadWidgets: false) { $0[keyPath: reportsKey].setCategoryOrder(order) }
                 }
             } footer: {
                 Text("點「排序」後拖動分類。向左滑動自訂分類，可重新命名或刪除。")
@@ -422,26 +457,27 @@ private struct ManageHealthReportCategories: View {
             Button("儲存") {
                 let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 store.update(reloadWidgets: false) {
-                    $0.healthReports.saveCategory(title, replacing: category.name.isEmpty ? nil : category.name)
+                    $0[keyPath: reportsKey].saveCategory(title, replacing: category.name.isEmpty ? nil : category.name)
                 }
             }
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                       categories.contains(name.trimmingCharacters(in: .whitespacesAndNewlines)))
         }
         .sheet(item: $deleting) { category in
-            DeleteHealthReportCategory(category: category.name)
+            DeleteHealthReportCategory(reportsKey: reportsKey, category: category.name)
         }
     }
 }
 
-private struct DeleteHealthReportCategory: View {
+private struct DeleteHealthReportCategory<Catalog: MeasurementReportCatalog>: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var destination: String?
+    let reportsKey: WritableKeyPath<Plan, MeasurementReports<Catalog>>
     let category: String
 
     var body: some View {
-        let reports = store.plan.healthReports
+        let reports = store.plan[keyPath: reportsKey]
         let items = reports.customItems.filter { $0.category == category }
         let destinations = reports.categories.filter { candidate in
             candidate != category && items.allSatisfy { !reports.contains(name: $0.name, in: candidate) }
@@ -456,7 +492,7 @@ private struct DeleteHealthReportCategory: View {
                             ForEach(destinations, id: \.self) { Text($0).tag(Optional($0)) }
                         }
                     } footer: {
-                        Text("刪除分類前，先選擇要將 \(items.count) 個項目移到哪裡。參考值與歷年結果會一起保留。")
+                        Text("刪除分類前，先選擇要將 \(items.count) 個項目移到哪裡。參考值與歷次結果會一起保留。")
                     }
                 }
             }
@@ -467,7 +503,7 @@ private struct DeleteHealthReportCategory: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("刪除", role: .destructive) {
                         if store.update(reloadWidgets: false, {
-                            $0.healthReports.removeCategory(category, movingTo: destination)
+                            $0[keyPath: reportsKey].removeCategory(category, movingTo: destination)
                         }) { dismiss() }
                     }
                     .disabled(!items.isEmpty && destination.map { destinations.contains($0) } != true)
