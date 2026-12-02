@@ -115,7 +115,7 @@ private struct HealthReportCategoryView: View {
         .navigationTitle(category)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
-            EditHealthReportResults(year: year, category: category, items: items, values: values)
+            EditHealthReportResults(year: year, category: category, values: values)
         }
         .sheet(isPresented: $addingItem) { EditHealthReportItem(category: category) }
         .sheet(item: $editingItem) { item in
@@ -160,25 +160,25 @@ private struct EditHealthReportResults: View {
     @Environment(\.dismiss) private var dismiss
     let year: Int
     let category: String
-    let items: [HealthReportItem]
     @State private var original: [String: String]
     @State private var draft: [String: String]
     @State private var referenceItem: HealthReportItem?
 
-    init(year: Int, category: String, items: [HealthReportItem], values: [String: String]) {
+    init(year: Int, category: String, values: [String: String]) {
         self.year = year
         self.category = category
-        self.items = items
         _original = State(initialValue: values)
         _draft = State(initialValue: values)
     }
 
     var body: some View {
+        let reports = store.plan.healthReports
+        let items = reports.items.filter { $0.category == category }
         NavigationStack {
             Form {
                 Section {
                     ForEach(items) { item in
-                        let reference = store.plan.healthReports.reference(for: item)
+                        let reference = reports.reference(for: item)
                         let outside = reference?.isOutside(draft[item.id], unit: item.unit) == true
                         VStack(alignment: .leading, spacing: 5) {
                             HStack {
@@ -192,7 +192,7 @@ private struct EditHealthReportResults: View {
                                         .frame(minWidth: 44, minHeight: 44)
                                 }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel("設定\(item.name)的參考值")
+                                .accessibilityLabel("編輯\(item.name)設定")
                             }
                             HealthReportReferenceLabel(item: item, reference: reference)
                             TextField("數值或檢查結果", text: Binding(
@@ -290,7 +290,7 @@ private struct EditHealthReportItem: View {
                 if !standard && !referenceOnly {
                     Section {
                         TextField("項目名稱", text: $name)
-                        TextField("單位（選填）", text: $unit)
+                        unitField
                         Picker("分類", selection: $category) {
                             ForEach(reports.categories, id: \.self) { Text($0).tag($0) }
                             Text("新增分類…").tag("")
@@ -299,7 +299,10 @@ private struct EditHealthReportItem: View {
                         if duplicate { Text("此分類已有同名項目。").foregroundStyle(.secondary) }
                     }
                 } else if let item {
-                    LabeledContent("檢查項目", value: item.name)
+                    Section {
+                        LabeledContent("檢查項目", value: item.name)
+                        if !standard { unitField }
+                    }
                 }
                 Section {
                     if let item, let reference = item.reference {
@@ -317,7 +320,7 @@ private struct EditHealthReportItem: View {
                     Text("數值可只填一側，超出範圍會標紅。文字會顯示在結果旁。全部留白可清除自訂值，並恢復報告原始參考值。")
                 }
             }
-            .navigationTitle(standard || referenceOnly ? "設定參考值" : item == nil ? "新增檢查項目" : "編輯檢查項目")
+            .navigationTitle(standard ? "設定參考值" : referenceOnly ? "設定單位與參考值" : item == nil ? "新增檢查項目" : "編輯檢查項目")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
@@ -339,6 +342,14 @@ private struct EditHealthReportItem: View {
                     .disabled(title.isEmpty || group.isEmpty || duplicate || !validReference)
                 }
             }
+        }
+    }
+
+    private var unitField: some View {
+        LabeledContent("單位") {
+            TextField("選填", text: $unit)
+                .multilineTextAlignment(.trailing)
+                .accessibilityLabel("單位")
         }
     }
 
