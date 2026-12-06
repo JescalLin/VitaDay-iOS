@@ -83,10 +83,8 @@ struct MainView: View {
 }
 struct TodayView: View {
     @EnvironmentObject var store: Store
-    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedDate: Date?
     @State private var choosingDate = false
-    @State private var encouragement = DailyEncouragement.random()
 
     var body: some View {
         let date = selectedDate ?? Date()
@@ -101,10 +99,7 @@ struct TodayView: View {
         let fraction = r.entries.isEmpty ? 0.0 : Double(handled)/Double(r.entries.count)
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(encouragement.title).font(.title2.bold())
-                    Text(encouragement.message).font(.subheadline).foregroundStyle(.secondary)
-                }
+                DailyEncouragementView()
                 Button {
                     choosingDate = true
                 } label: {
@@ -124,7 +119,9 @@ struct TodayView: View {
                             Text(arrangement.fromCOROS ? "當日安排 · COROS" : "當日安排")
                         }
                         .font(.subheadline).foregroundStyle(Color.ritualMint)
-                        Text(workout).font(.title.bold())
+                        Text(workout)
+                            .font(.title.bold())
+                            .fixedSize(horizontal: false, vertical: true)
                         if arrangement.canCheckIn || workoutCompleted {
                             if let checkIn, checkIn.title != workout {
                                 Text("已打卡：\(checkIn.title)").font(.caption)
@@ -149,19 +146,7 @@ struct TodayView: View {
                     }.frame(width: 84, height: 84).accessibilityLabel("已處理 \(handled) 項，共 \(r.entries.count) 項")
                 }.padding(22).foregroundStyle(.white).background(Color.ritualGreen.gradient, in: RoundedRectangle(cornerRadius: 26))
                 COROSTodayCard(date: date)
-                HStack(spacing: 5) {
-                    ForEach(Plan.weekDates(containing: date), id: \.self) { day in
-                        let daily = store.plan.workoutArrangement(on: day)
-                        let selected = Calendar.current.isDate(day, inSameDayAs: date)
-                        VStack(spacing: 7) {
-                            Text(weekdays[Plan.weekday(day)]).font(.caption)
-                            WorkoutIcons(sports: daily.sports).font(.subheadline)
-                            Text(daily.title).font(.caption2).lineLimit(2)
-                        }
-                            .frame(maxWidth: .infinity).padding(.vertical, 11).background(selected ? Color.ritualGreen.opacity(0.16) : Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
-                            .foregroundStyle(selected ? Color.ritualGreen : .primary)
-                    }
-                }
+                TodayWorkoutWeek(date: date, plan: store.plan)
                 if r.entries.isEmpty { RitualCard { VStack(alignment: .leading, spacing: 7) { Label("沒有安排的保健品", systemImage: "leaf").font(.headline); Text("到「計畫」新增品項，或匯入預設範本。").font(.subheadline).foregroundStyle(.secondary) } } }
                 ForEach(times + Set(r.entries.map{$0.item.time}).subtracting(times).sorted(), id: \.self) { time in
                     let group = r.entries.filter {$0.item.time == time}
@@ -196,9 +181,48 @@ struct TodayView: View {
                 selectedDate = Calendar.current.isDateInToday(chosen) ? nil : chosen
             }
         }
-        .onAppear { encouragement = .random(excluding: encouragement) }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { encouragement = .random(excluding: encouragement) }
+    }
+}
+
+private struct TodayWorkoutWeek: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    let date: Date
+    let plan: Plan
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let accent = colorScheme == .dark ? Color.ritualMint : Color.ritualGreen
+
+        VStack(spacing: 6) {
+            ForEach(Plan.weekDates(containing: date), id: \.self) { day in
+                let weekday = weekdays[Plan.weekday(day)]
+                let arrangement = plan.workoutArrangement(on: day)
+                let selected = Calendar.current.isDate(day, inSameDayAs: date)
+
+                layout {
+                    Text("週\(weekday)")
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel("星期\(weekday)")
+
+                    HStack(alignment: .top, spacing: 8) {
+                        WorkoutIcons(sports: arrangement.sports).font(.subheadline)
+                        Text(arrangement.title)
+                            .font(.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .foregroundStyle(selected ? accent : .primary)
+                .background(selected ? accent.opacity(0.16) : Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
     }
 }
@@ -243,39 +267,6 @@ struct RecordDatePicker: View {
                 }
             }
         }
-    }
-}
-
-private struct DailyEncouragement: Equatable {
-    let title: String
-    let message: String
-
-    private static let titles = [
-        "走自己的步調就好", "你已經在往前走了", "小小的進度也很重要", "今天可以重新出發",
-        "把一點時間留給自己", "每一步都算數", "你值得被好好照顧", "允許自己慢慢來",
-        "做到一件小事就很好", "給自己一點肯定", "今天也能從小處開始", "把重心放回自己身上"
-    ]
-    private static let actions = [
-        "喝口水", "伸個懶腰", "深呼吸一下", "看看窗外", "放鬆肩膀", "給自己一點休息",
-        "做一件容易做到的小事", "記下今天的一點進展", "放下手機片刻", "留意身體的感受",
-        "把眼前的事分成小步驟", "想想今天值得感謝的一件事"
-    ]
-    private static let endings = [
-        "剩下的慢慢來", "給自己一點空間", "不用急著追上誰", "照著舒服的節奏走",
-        "這份用心很值得", "把注意力放在當下", "記得肯定自己的努力", "允許自己有快有慢",
-        "相信小事會慢慢累積", "就從現在開始", "把力氣留給真正重要的事", "讓今天多一點餘裕"
-    ]
-
-    static func random(excluding previous: Self? = nil) -> Self {
-        var generator = SystemRandomNumberGenerator()
-        var result: Self
-        repeat {
-            let title = titles.randomElement(using: &generator)!
-            let action = actions.randomElement(using: &generator)!
-            let ending = endings.randomElement(using: &generator)!
-            result = Self(title: title, message: "先\(action)，\(ending)。")
-        } while result == previous
-        return result
     }
 }
 
