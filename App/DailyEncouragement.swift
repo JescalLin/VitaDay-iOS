@@ -3,7 +3,7 @@ import SwiftUI
 struct DailyEncouragementView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("todayEncouragementIndex") private var quoteIndex = -1
+    @AppStorage("todayGogginsQuoteIndex") private var quoteIndex = -1
 
     var body: some View {
         let quotes = DailyEncouragement.quotes
@@ -17,14 +17,12 @@ struct DailyEncouragementView: View {
             Text(quote.english)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-            if let film = quote.film {
-                Text("《\(film)》")
+            Link(destination: quote.source) {
+                Label("大衛·戈金斯（David Goggins）", systemImage: "arrow.up.right")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
-            Link("閱讀 Prep Edu 電影金句", destination: DailyEncouragement.source)
-                .font(.footnote)
-                .tint(colorScheme == .dark ? .ritualMint : .ritualGreen)
+            .tint(colorScheme == .dark ? .ritualMint : .ritualGreen)
+            .accessibilityHint("開啟語錄出處")
         }
         .task(id: isActive) {
             guard isActive, !Task.isCancelled else { return }
@@ -36,63 +34,71 @@ struct DailyEncouragementView: View {
 private struct DailyEncouragement {
     let chinese: String
     let english: String
-    var film: String? = nil
+    let source: URL
 
-    static let source = URL(string: "https://prepedu.com/zh-hant/blog/inspirational-movie-quotes-in-english")!
+    private enum Source {
+        static let cantHurtMe = URL(string: "https://davidgoggins.com/wp-content/uploads/2022/05/CantHurtMe-Intro.pdf")!
+        static let outside = URL(string: "https://davidgoggins.com/wp-content/uploads/2018/12/01-2019-Outsider-Goggins.pdf#page=2")!
+        static let hubermanLab = URL(string: "https://www.hubermanlab.com/episode/david-goggins-how-to-build-immense-inner-strength")!
+        static let bigThink = URL(string: "https://bigthink.com/videos/david-goggins-to-win-in-life-win-the-war-in-your-mind-navy-seal/")!
+        static let londonReal = URL(string: "https://londonreal.tv/david-goggins-cant-hurt-me/")!
+        static let fearlessMotivation = URL(string: "https://www.fearlessmotivation.com/2018/11/19/david-goggins-the-interview-the-worlds-toughest-man/amp/")!
+    }
 
-    // Entries with a film credit are excerpts. The other entries are original lines
-    // inspired by the article's themes.
     static let quotes: [Self] = [
-        .init(chinese: "要做就去做，沒有「試著做」這回事。",
-              english: "Do or do not. There is no try.",
-              film: "星際大戰五部曲：帝國大反擊"),
-        .init(chinese: "把夢想寫進行事曆，替它留一個下午。",
-              english: "Put your dream on the calendar and give it an afternoon."),
-        .init(chinese: "願意說出自己的想法，也是一種勇氣。",
-              english: "Saying what you really think takes courage."),
-        .init(chinese: "就算是奇蹟，也要等上一會兒。",
-              english: "Even miracles take a little time.",
-              film: "仙履奇緣"),
-        .init(chinese: "走不動原來的路，就找一條今天走得動的。",
-              english: "If your usual route feels too hard today, find one you can manage."),
-        .init(chinese: "把好奇的事做一次，看看它會把你帶去哪裡。",
-              english: "Try the thing you're curious about and see where it takes you."),
-        .init(chinese: "想法變了，大方承認就好。",
-              english: "Give yourself permission to change your mind."),
-        .init(chinese: "我們一生的所作所為，會在永恆中留下回聲。",
-              english: "What we do in life echoes in eternity.",
-              film: "神鬼戰士"),
-        .init(chinese: "遇到瓶頸時，先找出一個可以調整的地方。",
-              english: "When you're stuck, find one thing you can change."),
-        .init(chinese: "想走得更遠，可以先找一個願意同行的人。",
-              english: "If you want to go farther, ask someone to come along."),
-        .init(chinese: "你可以用自己的話，把同一個故事說得更好。",
-              english: "The same story may sound better in your own words."),
-        .init(chinese: "路線變了，沿途仍有值得停留的地方。",
-              english: "A detour can still have a place worth stopping for."),
-        .init(chinese: "累了就歇一段，讓下一步有力氣。",
-              english: "Take a breather so you have energy for the next step."),
-        .init(chinese: "把難題拆成今天問得出口的一個問題。",
-              english: "Turn the big problem into one question you can ask today."),
-        .init(chinese: "找到一件你願意做第二遍的事。",
-              english: "Find something you'd happily do twice."),
-        .init(chinese: "把今天學到的事，留一點給明天用。",
-              english: "Save one thing you learned today for tomorrow."),
-        .init(chinese: "練到卡住時，換個方式再做一遍。",
-              english: "When practice stalls, try a different approach."),
-        .init(chinese: "先做出一個能拿給朋友看的版本。",
-              english: "Make a first version you can show a friend."),
-        .init(chinese: "稱讚大方接受，批評慢慢消化。",
-              english: "Take the compliment and give yourself time to consider the criticism."),
-        .init(chinese: "順利的日子，也值得停下來記住。",
-              english: "Take a moment to remember the days that go well."),
-        .init(chinese: "說出「我需要幫忙」，事情就有了新的走法。",
-              english: "Asking for help can open up a new way forward."),
-        .init(chinese: "替想了很久的計畫，做一次小規模的實驗。",
-              english: "Give the idea you've been sitting on a small trial run."),
-        .init(chinese: "就從你最想保留的那個習慣開始安排這一週。",
-              english: "Plan your week around the habit you most want to keep."),
-        .init(chinese: "留一段空白給意料之外的好事。",
-              english: "Leave some room for a good surprise.")
+        .init(chinese: "心態能彌補起點的差距。",
+              english: "Mindset is the great equalizer.",
+              source: Source.outside),
+        .init(chinese: "唯有在生活中遇到阻力，才能成長。",
+              english: "You have to have friction in your life to gain growth.",
+              source: Source.bigThink),
+        .init(chinese: "你由自己塑造。",
+              english: "You create your own self.",
+              source: Source.hubermanLab),
+        .init(chinese: "對我來說，走完全程就已經贏了。",
+              english: "Victory for me wasn't winning, it was just finishing.",
+              source: Source.londonReal),
+        .init(chinese: "逃避現實，是最安逸的舒適圈。",
+              english: "Denial is the ultimate comfort zone.",
+              source: Source.cantHurtMe),
+        .init(chinese: "我為自己定下標準。",
+              english: "I set my own standard.",
+              source: Source.fearlessMotivation),
+        .init(chinese: "我的成功，始於學會如何面對失敗。",
+              english: "So the first part of my success was learning how to fail properly.",
+              source: Source.hubermanLab),
+        .init(chinese: "我們都能成為比現在更好的人。",
+              english: "We all have the potential to be so much more.",
+              source: Source.cantHurtMe),
+        .init(chinese: "要走出困境，就得願意面對痛苦。",
+              english: "You have to be willing to suffer to get to the other side.",
+              source: Source.fearlessMotivation),
+        .init(chinese: "先看清現實，才知道從哪裡開始。",
+              english: "You have to have the truth to have a starting point.",
+              source: Source.londonReal),
+        .init(chinese: "心理韌性是一種生活方式。",
+              english: "Mental toughness is a lifestyle.",
+              source: Source.bigThink),
+        .init(chinese: "我和別人不同的地方，在於我想弄清楚自己是誰。",
+              english: "What was different about me was that I wanted to figure myself out.",
+              source: Source.outside),
+        .init(chinese: "你的對手是你自己。",
+              english: "It's you against you.",
+              source: Source.hubermanLab),
+        .init(chinese: "人會透過學習、習慣和故事而改變。",
+              english: "Human beings change through study, habit, and stories.",
+              source: Source.cantHurtMe),
+        .init(chinese: "我們得重新掌握自己的思緒。",
+              english: "We have to regain control of our mind.",
+              source: Source.bigThink),
+        .init(chinese: "我想繼續成長。",
+              english: "I want to keep evolving.",
+              source: Source.londonReal),
+        .init(chinese: "走自己的路也可以。",
+              english: "It's ok not to follow the crowd.",
+              source: Source.fearlessMotivation),
+        .init(chinese: "當時困住我的，是我自己的想法。",
+              english: "My mind was shackling me.",
+              source: Source.outside)
     ]
 }

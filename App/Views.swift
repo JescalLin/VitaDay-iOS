@@ -186,42 +186,114 @@ struct TodayView: View {
 
 private struct TodayWorkoutWeek: View {
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .headline) private var minimumDayWidth: CGFloat = 44
+    @State private var openedDay: WorkoutDay?
     let date: Date
     let plan: Plan
 
+    private let spacing: CGFloat = 4
+
+    private struct WorkoutDay: Identifiable {
+        let date: Date
+        var id: Date { date }
+    }
+
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let rowWidth = minimumDayWidth * CGFloat(weekdays.count) + spacing * CGFloat(weekdays.count - 1)
+
+        ViewThatFits(in: .horizontal) {
+            dayButtons(maxDayWidth: .infinity)
+                .frame(minWidth: rowWidth)
+            ScrollView(.horizontal) {
+                dayButtons(maxDayWidth: minimumDayWidth)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .sheet(item: $openedDay) { day in
+            TodayWorkoutSchedule(date: day.date)
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func dayButtons(maxDayWidth: CGFloat) -> some View {
         let accent = colorScheme == .dark ? Color.ritualMint : Color.ritualGreen
 
-        VStack(spacing: 6) {
+        return HStack(spacing: spacing) {
             ForEach(Plan.weekDates(containing: date), id: \.self) { day in
                 let weekday = weekdays[Plan.weekday(day)]
                 let arrangement = plan.workoutArrangement(on: day)
                 let selected = Calendar.current.isDate(day, inSameDayAs: date)
 
-                layout {
-                    Text("週\(weekday)")
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: true, vertical: false)
-                        .accessibilityLabel("星期\(weekday)")
-
-                    HStack(alignment: .top, spacing: 8) {
-                        WorkoutIcons(sports: arrangement.sports).font(.subheadline)
+                Button {
+                    openedDay = WorkoutDay(date: day)
+                } label: {
+                    VStack(spacing: 5) {
+                        Text(weekday).font(.headline)
+                        WorkoutIcons(sports: arrangement.sports).font(.caption)
                         Text(arrangement.title)
-                            .font(.body)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .font(.caption2)
+                            .lineLimit(2, reservesSpace: true)
+                            .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 8)
+                    .frame(minWidth: minimumDayWidth, idealWidth: minimumDayWidth, maxWidth: maxDayWidth)
+                    .foregroundStyle(selected ? accent : .primary)
+                    .background(selected ? accent.opacity(0.16) : Color.secondary.opacity(0.07),
+                                in: RoundedRectangle(cornerRadius: 13))
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .foregroundStyle(selected ? accent : .primary)
-                .background(selected ? accent.opacity(0.16) : Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 13))
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityLabel("星期\(weekday)，\(arrangement.title)")
+                .accessibilityHint("查看完整課表")
                 .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+}
+
+private struct TodayWorkoutSchedule: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dismiss) private var dismiss
+    let date: Date
+
+    var body: some View {
+        let key = Plan.key(date)
+        let weekday = weekdays[Plan.weekday(date)]
+        let workouts = store.plan.corosTraining.scheduled.filter { $0.date == key }
+
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(Plan.displayDate(key))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    if workouts.isEmpty {
+                        let arrangement = store.plan.workoutArrangement(on: date)
+                        RitualCard {
+                            Label(arrangement.title, systemImage: (arrangement.sports.first ?? .other).symbol)
+                                .font(.title3.weight(.semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    } else {
+                        ForEach(workouts) { workout in
+                            RitualCard {
+                                COROSWorkoutRow(workout: workout, scheduled: true, showDate: false)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .background(Color.ritualGreen.opacity(0.05))
+            .navigationTitle("星期\(weekday)課表")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
             }
         }
     }
