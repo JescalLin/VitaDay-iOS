@@ -186,12 +186,10 @@ struct TodayView: View {
 
 private struct TodayWorkoutWeek: View {
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .headline) private var minimumDayWidth: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var openedDay: WorkoutDay?
     let date: Date
     let plan: Plan
-
-    private let spacing: CGFloat = 4
 
     private struct WorkoutDay: Identifiable {
         let date: Date
@@ -199,26 +197,9 @@ private struct TodayWorkoutWeek: View {
     }
 
     var body: some View {
-        let rowWidth = minimumDayWidth * CGFloat(weekdays.count) + spacing * CGFloat(weekdays.count - 1)
-
-        ViewThatFits(in: .horizontal) {
-            dayButtons(maxDayWidth: .infinity)
-                .frame(minWidth: rowWidth)
-            ScrollView(.horizontal) {
-                dayButtons(maxDayWidth: minimumDayWidth)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .sheet(item: $openedDay) { day in
-            TodayWorkoutSchedule(date: day.date)
-                .presentationDetents([.medium, .large])
-        }
-    }
-
-    private func dayButtons(maxDayWidth: CGFloat) -> some View {
         let accent = colorScheme == .dark ? Color.ritualMint : Color.ritualGreen
 
-        return HStack(spacing: spacing) {
+        HStack(spacing: 4) {
             ForEach(Plan.weekDates(containing: date), id: \.self) { day in
                 let weekday = weekdays[Plan.weekday(day)]
                 let arrangement = plan.workoutArrangement(on: day)
@@ -228,16 +209,22 @@ private struct TodayWorkoutWeek: View {
                     openedDay = WorkoutDay(date: day)
                 } label: {
                     VStack(spacing: 5) {
-                        Text(weekday).font(.headline)
-                        WorkoutIcons(sports: arrangement.sports).font(.caption)
-                        Text(arrangement.title)
-                            .font(.caption2)
-                            .lineLimit(2, reservesSpace: true)
-                            .multilineTextAlignment(.center)
+                        Text(weekday)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                        if !dynamicTypeSize.isAccessibilitySize {
+                            Image(systemName: (arrangement.sports.first ?? .other).symbol)
+                                .font(.caption)
+                            Text(arrangement.title)
+                                .font(.caption2)
+                                .lineLimit(2, reservesSpace: true)
+                                .multilineTextAlignment(.center)
+                        }
                     }
-                    .padding(.horizontal, 3)
+                    .padding(.horizontal, 2)
                     .padding(.vertical, 8)
-                    .frame(minWidth: minimumDayWidth, idealWidth: minimumDayWidth, maxWidth: maxDayWidth)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
                     .foregroundStyle(selected ? accent : .primary)
                     .background(selected ? accent.opacity(0.16) : Color.secondary.opacity(0.07),
                                 in: RoundedRectangle(cornerRadius: 13))
@@ -248,6 +235,10 @@ private struct TodayWorkoutWeek: View {
                 .accessibilityHint("查看完整課表")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
+        }
+        .sheet(item: $openedDay) { day in
+            TodayWorkoutSchedule(date: day.date)
+                .presentationDetents([.medium, .large])
         }
     }
 }
