@@ -1,12 +1,13 @@
 workflows:
   vitaday-ipa:
-    name: VitaDay v15 - IPA (sideload)
+    name: VitaDay v16 - Apple Health (sideload)
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
       xcode: '27.3'
       vars:
         VITADAY_INTERACTIVE_WIDGET: 'true'
+        VITADAY_HEALTHKIT: 'true'
     scripts:
       - name: Apply reviewed VitaDay v15 changes
         script: |
@@ -43,6 +44,433 @@ workflows:
               s = s.replace(old, f'TrainingWidget<{kind}WidgetFeature>()')
           p.write_text(s)
           PY
+      - name: Apply VitaDay 16 hydration and signing updates
+        script: |
+          set -eu
+          patch_file=$(mktemp)
+          trap 'rm -f "$patch_file"' EXIT
+          cat > "$patch_file" <<'VITADAY_HEALTH_CHANGE'
+          diff --git a/App/HealthWaterShortcutViews.swift b/App/HealthWaterShortcutViews.swift
+          index 6a886e7..da6944b 100644
+          --- a/App/HealthWaterShortcutViews.swift
+          +++ b/App/HealthWaterShortcutViews.swift
+          @@ -1,4 +1,3 @@
+          -#if !VITADAY_HEALTHKIT
+           import SwiftUI
+           
+           struct HealthWaterShortcutLink: View {
+          @@ -63,4 +62,3 @@ private struct HealthWaterShortcutSettings: View {
+                   return components.url!
+               }
+           }
+          -#endif
+          diff --git a/App/HealthWaterShortcuts.swift b/App/HealthWaterShortcuts.swift
+          index d964fd1..a14d7fa 100644
+          --- a/App/HealthWaterShortcuts.swift
+          +++ b/App/HealthWaterShortcuts.swift
+          @@ -1,7 +1,15 @@
+          -#if !VITADAY_HEALTHKIT
+           import AppIntents
+           import Foundation
+           
+          +private func shortcutWaterRecords(_ hydration: Hydration) -> [HealthWaterRecord] {
+          +    let defaults = UserDefaults.standard
+          +#if VITADAY_HEALTHKIT
+          +    guard !defaults.bool(forKey: "healthWater.enabled") else { return [] }
+          +#endif
+          +    let directIDs = Set(defaults.stringArray(forKey: "healthWater.exported") ?? [])
+          +    return hydration.pendingHealthWater.filter { !directIDs.contains($0.entry.id.uuidString) }
+          +}
+          +
+           struct ShortcutWaterRecord: AppEntity {
+               static let typeDisplayRepresentation: TypeDisplayRepresentation = "VitaDay 飲水紀錄"
+               static let defaultQuery = ShortcutWaterQuery()
+          @@ -25,9 +33,9 @@ struct ShortcutWaterRecord: AppEntity {
+           struct ShortcutWaterQuery: EntityQuery {
+               func entities(for identifiers: [String]) async throws -> [ShortcutWaterRecord] {
+                   let hydration = try PlanRepository.app().openForApp().hydration
+          -        guard let start = hydration.healthShortcutSince else { return [] }
+          +        let records = Dictionary(uniqueKeysWithValues: shortcutWaterRecords(hydration).map { ($0.id, $0) })
+                   return identifiers.compactMap { id in
+          -            guard let record = hydration.healthWaterRecord(id: id), record.entry.time >= start else { return nil }
+          +            guard let record = records[id] else { return nil }
+                       return ShortcutWaterRecord(record: record)
+                   }
+               }
+          @@ -40,7 +48,7 @@ struct PendingHealthWaterIntent: AppIntent {
+           
+               func perform() async throws -> some IntentResult & ReturnsValue<[ShortcutWaterRecord]> {
+                   let hydration = try PlanRepository.app().openForApp().hydration
+          -        return .result(value: hydration.pendingHealthWater.map(ShortcutWaterRecord.init(record:)))
+          +        return .result(value: shortcutWaterRecords(hydration).map(ShortcutWaterRecord.init(record:)))
+               }
+           }
+           
+          @@ -70,4 +78,3 @@ private enum ShortcutWaterError: LocalizedError {
+           
+               var errorDescription: String? { "找不到這筆可供捷徑同步的 VitaDay 飲水紀錄。" }
+           }
+          -#endif
+          diff --git a/App/HealthWaterSync.swift b/App/HealthWaterSync.swift
+          index 89f5af6..771a9a2 100644
+          --- a/App/HealthWaterSync.swift
+          +++ b/App/HealthWaterSync.swift
+          @@ -7,6 +7,8 @@ final class HealthWaterSync: ObservableObject {
+               private let health = HKHealthStore()
+               private let water = HKQuantityType(.dietaryWater)
+               private let defaults = UserDefaults.standard
+          +    private let sinceKey = "healthWater.since"
+          +    private let lastWriteKey = "healthWater.lastWrite"
+               private let enabledKey = "healthWater.enabled"
+               private let exportedKey = "healthWater.exported"
+               private let deletionsKey = "healthWater.deletions"
+          @@ -21,17 +23,22 @@ final class HealthWaterSync: ObservableObject {
+               private var exported: Set<String> = []
+               private var deletions: Set<String> = []
+               private var pending = false
+          -    private var syncing = false
+          +    @Published private(set) var syncing = false
+          +    @Published private(set) var lastWrite: Date?
+          +    private var since = Date.distantPast
+           
+               init() {
+                   enabled = defaults.bool(forKey: enabledKey)
+          +        since = defaults.object(forKey: sinceKey) as? Date ?? .distantPast
+          +        lastWrite = defaults.object(forKey: lastWriteKey) as? Date
+                   exported = Set(defaults.stringArray(forKey: exportedKey) ?? [])
+                   deletions = Set(defaults.stringArray(forKey: deletionsKey) ?? [])
+          -        refreshAuthorization()
+          +        if enabled { refreshAuthorization() }
+               }
+           
+          -    func connect() async {
+          +    func connect(store: Store) async {
+                   guard available, !requesting else { return }
+          +        message = nil
+                   requesting = true
+                   defer { requesting = false }
+                   do {
+          @@ -41,12 +48,23 @@ final class HealthWaterSync: ObservableObject {
+                           message = "請在「健康」App 的個人資料 → App 與服務 → VitaDay 開啟水分寫入權限。"
+                           return
+                       }
+          +            if !enabled {
+          +                // Disable pending shortcut exports only after HealthKit grants access.
+          +                guard store.update({ $0.hydration.healthShortcutSince = nil }) else {
+          +                    message = "無法儲存同步設定，請重試。"
+          +                    return
+          +                }
+          +                lastWrite = nil
+          +                defaults.removeObject(forKey: lastWriteKey)
+          +                since = Date()
+          +                defaults.set(since, forKey: sinceKey)
+          +            }
+                       enabled = true
+                       defaults.set(true, forKey: enabledKey)
+          -            sync(latest)
+          +            sync(store.plan.hydration)
+                   } catch {
+                       if error.localizedDescription.contains("com.apple.developer.healthkit") {
+          -                message = "目前安裝的 VitaDay 缺少 HealthKit 簽署權限。請安裝含有 HealthKit 權限的 VitaDay 簽署版。"
+          +                message = "安裝時未保留 HealthKit 權限。飲水仍會存到本機，可改用下方的捷徑同步。"
+                       } else {
+                           message = "無法連結 Apple 健康：\(error.localizedDescription)"
+                       }
+          @@ -61,8 +79,12 @@ final class HealthWaterSync: ObservableObject {
+           
+               func sync(_ hydration: Hydration) {
+                   latest = hydration
+          +        guard enabled else { return }
+                   refreshAuthorization()
+          -        guard enabled, authorized else { return }
+          +        guard authorized else {
+          +            message = "無法寫入「健康」。請檢查水分權限，或停止直接同步後使用捷徑。"
+          +            return
+          +        }
+                   pending = true
+                   guard !syncing else { return }
+                   syncing = true
+          @@ -82,9 +104,10 @@ final class HealthWaterSync: ObservableObject {
+               }
+           
+               func stageDeletion(_ id: UUID) {
+          -        guard enabled else { return }
+          +        guard enabled, exported.contains(id.uuidString) || syncing else { return }
+                   deletions.insert(id.uuidString)
+                   defaults.set(Array(deletions), forKey: deletionsKey)
+          +        sync(latest)
+               }
+           
+               func retry() {
+          @@ -100,6 +123,8 @@ final class HealthWaterSync: ObservableObject {
+                   let liveIDs = Set(latest.records.values.joined().map { $0.id.uuidString })
+                   // A locally restored entry takes precedence over an outstanding deletion.
+                   deletions.subtract(liveIDs)
+          +        // A shortcut or another app owns its samples. Delete only confirmed writes.
+          +        deletions.formIntersection(exported)
+                   let removed = deletions.sorted().prefix(200)
+                   if !removed.isEmpty {
+                       let ids = removed.map(syncID)
+          @@ -115,17 +140,18 @@ final class HealthWaterSync: ObservableObject {
+                   guard enabled, authorized else { return }
+                   var batchIDs = Set<String>()
+                   var samples: [HKQuantitySample] = []
+          -        for entry in latest.records.values.joined() {
+          +        for entry in latest.directWaterBatch(since: since, exported: exported) {
+                       let id = entry.id.uuidString
+          -            guard !exported.contains(id), batchIDs.insert(id).inserted else { continue }
+          +            batchIDs.insert(id)
+                       let quantity = HKQuantity(unit: .liter(), doubleValue: Double(entry.milliliters) / 1_000)
+                       samples.append(HKQuantitySample(type: water, quantity: quantity, start: entry.time, end: entry.time,
+                                                       metadata: [HKMetadataKeySyncIdentifier: syncID(id), HKMetadataKeySyncVersion: 1]))
+          -            if samples.count == 200 { break }
+                   }
+                   guard !samples.isEmpty else { return }
+                   try await health.save(samples)
+                   exported.formUnion(batchIDs)
+          +        lastWrite = Date()
+          +        defaults.set(lastWrite, forKey: lastWriteKey)
+                   defaults.set(Array(exported), forKey: exportedKey)
+                   if enabled, samples.count == 200 { pending = true }
+               }
+          @@ -134,6 +160,7 @@ final class HealthWaterSync: ObservableObject {
+           }
+           
+           struct HealthWaterSection: View {
+          +    @EnvironmentObject private var store: Store
+               @ObservedObject var sync: HealthWaterSync
+           
+               var body: some View {
+          @@ -142,28 +169,44 @@ struct HealthWaterSection: View {
+                           Text("這台裝置無法使用 Apple 健康。").foregroundStyle(.secondary)
+                       } else {
+                           if sync.enabled && sync.authorized {
+          -                    Label("已連結水分", systemImage: "checkmark.circle.fill")
+          -                    Button("停止同步到健康") { sync.disconnect() }
+          -                } else {
+          -                    Button(sync.enabled ? "重新授權水分寫入" : "同步飲水到 Apple 健康") {
+          -                        Task { await sync.connect() }
+          +                    Label("已連結 · 水分", systemImage: "checkmark.circle.fill")
+          +                        .foregroundStyle(Color.ritualGreen)
+          +                    if sync.syncing {
+          +                        ProgressView("正在同步飲水紀錄")
+          +                    } else if let date = sync.lastWrite {
+          +                        LabeledContent("上次寫入", value: date.formatted(date: .abbreviated, time: .shortened))
+          +                    } else {
+          +                        Text("等候下一筆飲水紀錄").foregroundStyle(.secondary)
+                               }
+          -                    .disabled(sync.requesting)
+          -                    if sync.enabled {
+          -                        Button("停止同步到健康") { sync.disconnect() }
+          +                } else {
+          +                    Button {
+          +                        Task { await sync.connect(store: store) }
+          +                    } label: {
+          +                        Label(sync.enabled ? "重新授權水分寫入" : "直接同步到 Apple 健康", systemImage: "heart.fill")
+                               }
+          +                    .disabled(sync.requesting || sync.syncing)
+                           }
+                           if let message = sync.message {
+                               Text(message).font(.footnote).foregroundStyle(.secondary)
+                               if sync.enabled && sync.authorized {
+          -                        Button("重試同步") { sync.retry() }
+          +                        Button("重試同步") { sync.retry() }.disabled(sync.syncing)
+                               }
+                           }
+          +                if sync.enabled {
+          +                    Button("停止直接同步") { sync.disconnect() }
+          +                        .disabled(sync.requesting || sync.syncing)
+          +                } else if !sync.requesting {
+          +                    HealthWaterShortcutLink()
+          +                }
+                       }
+                   } header: {
+                       Text("Apple 健康")
+                   } footer: {
+          -            Text("開啟後會將 VitaDay 飲水紀錄的毫升數寫入健康的「水分」。小工具打卡會在下次開啟 VitaDay 時補上。")
+          +            if sync.enabled {
+          +                Text("只寫入水分。小工具打卡會在下次開啟 VitaDay 時補傳。刪除紀錄時，會一併刪除這個 App 直接寫入的對應樣本。")
+          +            } else {
+          +                Text("允許寫入「水分」後，新打卡會直接存到健康。舊紀錄不會補傳，捷徑同步會暫停。")
+          +            }
+                   }
+               }
+           }
+          diff --git a/App/Models.swift b/App/Models.swift
+          index 5b04f64..63382f8 100644
+          --- a/App/Models.swift
+          +++ b/App/Models.swift
+          @@ -395,6 +395,20 @@ struct Hydration: Codable {
+                   if records[key]?.isEmpty == true { records.removeValue(forKey: key) }
+               }
+           
+          +    // Only new samples are eligible by default. Replaying a saved UUID must
+          +    // never create a second sample, even after a widget reload or a restore.
+          +    func directWaterBatch(since: Date, exported: Set<String>) -> [DrinkEntry] {
+          +        var seen = Set<UUID>()
+          +        var batch: [DrinkEntry] = []
+          +        for entry in records.values.joined() {
+          +            guard entry.time >= since, entry.healthShortcutSynced != true,
+          +                  !exported.contains(entry.id.uuidString), seen.insert(entry.id).inserted else { continue }
+          +            batch.append(entry)
+          +            if batch.count == 200 { break }
+          +        }
+          +        return batch
+          +    }
+          +
+               var pendingHealthWater: [HealthWaterRecord] {
+                   guard let healthShortcutSince else { return [] }
+                   return records.flatMap { day, entries in
+          diff --git a/App/Store.swift b/App/Store.swift
+          index da43694..e851ddd 100644
+          --- a/App/Store.swift
+          +++ b/App/Store.swift
+          @@ -249,10 +249,10 @@ import WidgetKit
+                   }
+               }
+               func removeDrink(id: UUID, on date: Date) {
+          +        guard update({ $0.hydration.remove(entryID: id, on: date) }) else { return }
+           #if VITADAY_HEALTHKIT
+                   healthWater.stageDeletion(id)
+           #endif
+          -        update { $0.hydration.remove(entryID: id, on: date) }
+               }
+           
+               func loadTemplate() {
+          diff --git a/README.md b/README.md
+          index 2858f7b..e2f780f 100644
+          --- a/README.md
+          +++ b/README.md
+          @@ -1,10 +1,14 @@
+           # VitaDay
+           
+          -第 15 版調整了今日首頁、進度圓環、健康趨勢、明暗模式與七款小工具。詳細修改及測試方法請看 [檢查紀錄](REVIEW.md)。
+          +第 16 版加入側載版直接同步 Apple 健康水分，保留第 15 版的打卡、COROS、報表與七款小工具。
+           
+           用 VitaDay 記錄飲水、用藥、身高體重和運動。支援 **iOS／iPadOS 26.0 以上**，紀錄保存在裝置上，使用 VitaDay 無須建立帳號。
+           
+          -## 用免費 Apple ID 安裝
+          +## Codemagic 建置
+          +
+          +將這份完整專案的內容放在 Git 分支根目錄。選該分支的 `vitaday-ipa` 工作流程。沿用 Xcode 27.3、原 App ID 和小工具。下載產物 `dist/VitaDay.ipa` 後以原 Apple 帳號重簽安裝，保留延伸模組。不要刪除舊 App。請先匯出完整 JSON 備份。此流程無須在 Codemagic 放入 Apple 私鑰。
+          +
+          +## 也可以用 GitHub Actions 建置
+           
+           > **升級前**，先在舊版 VitaDay 的「我的」匯出完整 JSON 備份。若換了簽署帳號或安裝方式，可以在新版把紀錄匯回來。
+           
+          @@ -67,9 +71,18 @@ VitaDay 在首次開啟和資料變更後自動備份完整 JSON，包含年度
+           
+           若側載工具拒絕 App Groups，取消 `interactive_widget` 後重新建置。小工具仍可用來開啟 VitaDay 打卡。
+           
+          -## 用捷徑同步 Apple 健康水分
+          +## 直接同步 Apple 健康水分
+          +
+          +在「飲水 → Apple 健康」點「直接同步到 Apple 健康」，允許寫入「水分」。只要求寫入權限，不讀回其他來源的紀錄。開啟後會暫停提供新紀錄給捷徑，已有的 iOS 捷徑自動化可自行關閉。若有待處理的舊紀錄，請先完成舊的同步再切換。
+          +
+          +- 只送出啟用後的新打卡，維持原本的飲水時間與毫升數。小工具打卡在下次開啟 App 時補傳。若同步失敗，可在「飲水」重試。
+          +- 啟用時左滑刪除紀錄，會嘗試刪除 VitaDay 直接寫入的對應樣本。手動或捷徑建立的樣本請到「健康」自行管理。
+          +- 實機驗證可用下一次喝水時的實際份量，查看「健康 → 水分 → 顯示所有資料」，確認時間、數值、來源。重開 VitaDay 後，同一筆應只出現一次。
+          +- [Apple 支援表](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)列出免費 Apple Developer 可使用 HealthKit，但側載重簽後仍須保留 HealthKit 權限。若沒有保留，請改用下方捷徑。
+          +
+          +## 備用的捷徑同步
+           
+          -免費側載版透過 iPhone 的「捷徑」寫入 Apple 健康。只需設定一次。
+          +直接同步未開啟時可選用捷徑。
+           
+           1. 到 VitaDay 的「飲水 → 用捷徑同步 Apple 健康」，選好起始時間並允許捷徑取得紀錄。若已手動寫入健康，從最後一筆之後開始。
+           2. 在「捷徑」建立 **VitaDay 水分同步**，加入 VitaDay 的「取得待同步飲水紀錄」。
+          @@ -110,7 +123,7 @@ VitaDay 在首次開啟和資料變更後自動備份完整 JSON，包含年度
+           
+           **Mac 本機建置**　安裝 Xcode 27 和 XcodeGen（`brew install xcodegen`），執行 `bash scripts/build.sh`，輸出 `dist/VitaDay.ipa`。
+           
+          -**直接使用 HealthKit**
+          +**另用 Apple 憑證與描述檔簽署的進階方式**
+           
+           1. 用支援 HealthKit 和 App Groups 的 Apple Developer Program 團隊建立兩個 App ID，分別對應 `project.yml` 的主 App 和小工具。兩個目標使用同一個 App Group，主 App 另外啟用 HealthKit。
+           2. 為主 App 和小工具各建立一份包含目標裝置的 Development 或 Ad Hoc 描述檔，搭配同一張簽署憑證。在 GitHub 的 **Settings → Secrets and variables → Actions** 加入下列 Secrets。
+          diff --git a/project.yml b/project.yml
+          index d26d240..b5f9672 100644
+          --- a/project.yml
+          +++ b/project.yml
+          @@ -7,7 +7,7 @@ settings:
+             base:
+               SWIFT_VERSION: '5.0'
+               MARKETING_VERSION: '1.0'
+          -    CURRENT_PROJECT_VERSION: '15'
+          +    CURRENT_PROJECT_VERSION: '16'
+               RITUAL_BUNDLE_ID: com.dailyritual.personal
+               RITUAL_APP_GROUP: group.com.dailyritual.personal
+               TARGETED_DEVICE_FAMILY: '1,2'
+          diff --git a/scripts/ModelTests.swift b/scripts/ModelTests.swift
+          index dd5ba36..3497dfa 100644
+          --- a/scripts/ModelTests.swift
+          +++ b/scripts/ModelTests.swift
+          @@ -20,6 +20,7 @@ import Foundation
+                   precondition(decoded.isValid && decoded.record(monday).entries.first{$0.id == s.id}?.state == "taken")
+                   try testHydrationAndLegacyBackup(p, monday: monday, saturday: saturday)
+                   try testHealthWaterShortcuts(start: monday)
+          +        testDirectWater(start: monday)
+                   try testCustomCategoryRemoval(today: monday)
+                   testReminders()
+                   testWidgetMedication(monday: monday)
+          @@ -142,6 +143,27 @@ import Foundation
+                   precondition(!plan.isValid)
+               }
+           
+          +    private static func testDirectWater(start: Date) {
+          +        var water = Hydration()
+          +        let cup = water.presets[0].id
+          +        precondition(water.log(presetID: cup, on: start.addingTimeInterval(-1)))
+          +        precondition(water.log(presetID: cup, on: start))
+          +        precondition(water.log(presetID: cup, on: start))
+          +        let first = water.directWaterBatch(since: start, exported: [])
+          +        precondition(first.count == 2 && first[0].id != first[1].id)
+          +        let day = Plan.key(start)
+          +        precondition(water.confirmHealthWater(id: HealthWaterRecord(day: day, entry: first[0]).id))
+          +        let remaining = water.directWaterBatch(since: start, exported: [])
+          +        precondition(remaining.count == 1 && remaining[0].id == first[1].id)
+          +        let sent: Set<String> = [first[1].id.uuidString]
+          +        precondition(water.directWaterBatch(since: start, exported: sent).isEmpty)
+          +        for _ in 0..<201 { precondition(water.log(presetID: cup, on: start)) }
+          +        let batch = water.directWaterBatch(since: start, exported: sent)
+          +        precondition(batch.count == 200)
+          +        let marked = sent.union(batch.map { $0.id.uuidString })
+          +        precondition(water.directWaterBatch(since: start, exported: marked).count == 1)
+          +    }
+          +
+               private static func testHealthWaterShortcuts(start: Date) throws {
+                   var hydration = Hydration()
+                   let cup = hydration.presets[0]
+          diff --git a/scripts/build.sh b/scripts/build.sh
+          index 80c2bc2..7a14f95 100644
+          --- a/scripts/build.sh
+          +++ b/scripts/build.sh
+          @@ -8,6 +8,8 @@ if [[ "$IDENTITY" == - ]]; then
+               SPEC=project.yml
+               if [[ "${VITADAY_INTERACTIVE_WIDGET:-true}" == true ]]; then
+                   SPEC=project-widget.yml
+          +        # The IPA is re-signed on device. Request HealthKit even without a CI identity.
+          +        if [[ "${VITADAY_HEALTHKIT:-true}" == true ]]; then SPEC=project-signed.yml; fi
+               fi
+               OUT="$PWD/dist/VitaDay.ipa"
+           else
+          @@ -75,8 +77,12 @@ else
+               [[ "$GROUP" == group.* && "$GROUP" == "$WIDGET_GROUP" ]] || { echo 'App Group configuration mismatch'; exit 1; }
+               sign_with_entitlements "$STAGED_WIDGET" Widget/DailyRitualWidget.entitlements "${VITADAY_WIDGET_PROFILE:-}"
+               sign_with_entitlements "$STAGED_APP" App/DailyRitual.entitlements "${VITADAY_APP_PROFILE:-}"
+          -    if [[ "$IDENTITY" != - ]]; then
+          +    if [[ "$SPEC" == project-signed.yml ]]; then
+                   [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' "$TMP/ExtractedEntitlements.plist") == true ]]
+          +        for key in NSHealthUpdateUsageDescription NSHealthShareUsageDescription; do
+          +            [[ -n "$(plutil -extract "$key" raw -o - "$STAGED_APP/Info.plist")" ]] || exit 1
+          +        done
+          +        echo "Verified HealthKit entitlement and privacy descriptions before re-signing."
+               fi
+           fi
+           codesign --verify --deep --strict "$STAGED_APP"
+          VITADAY_HEALTH_CHANGE
+          git apply --check "$patch_file"
+          git apply "$patch_file"
       - name: Install XcodeGen
         script: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
