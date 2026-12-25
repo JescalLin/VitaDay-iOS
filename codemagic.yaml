@@ -12,6 +12,37 @@ workflows:
         script: |
           git apply --check .github/workflows/v15.patch
           git apply .github/workflows/v15.patch
+      - name: Fix Widget protocol initializer compatibility
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('Widget/TrainingWidgets.swift')
+          old = 'struct TrainingWidget: Widget {\n    let feature: TrainingFeature'
+          new = '''protocol TrainingWidgetFeature {
+              static var feature: TrainingFeature { get }
+          }
+
+          enum HealthWidgetFeature: TrainingWidgetFeature { static let feature = TrainingFeature.health }
+          enum RaceWidgetFeature: TrainingWidgetFeature { static let feature = TrainingFeature.race }
+          enum ChallengeWidgetFeature: TrainingWidgetFeature { static let feature = TrainingFeature.challenge }
+          enum SessionWidgetFeature: TrainingWidgetFeature { static let feature = TrainingFeature.training }
+          enum MileageWidgetFeature: TrainingWidgetFeature { static let feature = TrainingFeature.mileage }
+
+          struct TrainingWidget<Kind: TrainingWidgetFeature>: Widget {
+              private var feature: TrainingFeature { Kind.feature }
+
+              init() {}'''
+          s = p.read_text()
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, new))
+          p = Path('Widget/CheckInWidget.swift')
+          s = p.read_text()
+          for feature, kind in [('health','Health'), ('race','Race'), ('challenge','Challenge'), ('training','Session'), ('mileage','Mileage')]:
+              old = f'TrainingWidget(feature: .{feature})'
+              assert s.count(old) == 1
+              s = s.replace(old, f'TrainingWidget<{kind}WidgetFeature>()')
+          p.write_text(s)
+          PY
       - name: Install XcodeGen
         script: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
