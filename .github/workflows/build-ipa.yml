@@ -18,8 +18,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Apply reviewed VitaDay v15 changes
-        run: git apply .github/workflows/v15.patch
       - name: Install project generator
         run: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
