@@ -7,62 +7,71 @@ private struct Sky66: View {
     var body: some View {
         let horizon: Color = [Color.teal, .blue, .green, .orange, .indigo, .purple][island]
         let glow: Color = [Color.vitaLime, .cyan, .mint, .yellow, .white, .pink][island]
-        Canvas { ctx, size in
-            let w = size.width, h = size.height
-            for i in 1...54 {
-                let x = CGFloat((i*79 + day*13)%193)/193 * w
-                let y = CGFloat((i*i*29 + day*7)%157)/157 * h * 0.8
-                let r: CGFloat = i%8 == 0 ? 1.7 : 0.8
-                ctx.fill(Path(ellipseIn: CGRect(x:x,y:y,width:2*r,height:2*r)), with:.color(.white.opacity(0.7)))
-            }
-            let radius = min(w*0.132,h*0.215)
-            let center = CGPoint(x:w*0.765,y:h*0.37)
-            var planet = ctx
-            planet.translateBy(x:center.x,y:center.y)
-            planet.rotate(by:.degrees(-25 + Double(day%11)*3))
-            let disk = CGRect(x:-radius,y:-radius,width:radius*2,height:radius*2)
-            for i in [3,2,1] {
-                let d = CGFloat(i)*radius*0.23
-                planet.fill(Path(ellipseIn:disk.insetBy(dx:-d,dy:-d)),with:.color(glow.opacity(0.09)))
-            }
-            planet.fill(Path(ellipseIn:disk),with:.linearGradient(Gradient(colors:[.white,glow,horizon]),start:CGPoint(x:0,y:-radius),end:CGPoint(x:0,y:radius)))
-            let orbit = CGRect(x:-radius*1.63,y:-radius*0.26,width:radius*3.26,height:radius*0.52)
-            planet.stroke(Path(ellipseIn:orbit),with:.color(.white.opacity(0.75)),lineWidth:1.6)
-            for i in 0..<3 {
-                var ridge = Path()
-                ridge.move(to:CGPoint(x:0,y:h))
-                for j in 0...14 {
-                    let elevation = CGFloat((j*29+i*7+island*8)%19)*0.009
-                    let y = h*(0.73+CGFloat(i)*0.105-elevation)
-                    ridge.addLine(to:CGPoint(x:w*CGFloat(j)/14,y:y))
-                }
-                ridge.addLine(to:CGPoint(x:w,y:h))
-                ridge.closeSubpath()
-                ctx.fill(ridge,with:.color(Color.vitaInk.opacity(0.38+Double(i)*0.24)))
-            }
-            // A tiny explorer with a glass visor, backpack and antenna.
-            var bot = ctx
-            bot.translateBy(x:w*0.79,y:h*0.75)
-            let scale = min(1.25,min(w/300,h/175))
-            bot.scaleBy(x:scale,y:scale)
-            func box(_ x: CGFloat,_ y: CGFloat,_ width: CGFloat,_ height: CGFloat,_ r: CGFloat,_ color: Color) {
-                let path = Path(roundedRect:CGRect(x:x,y:y,width:width,height:height),cornerRadius:r)
-                bot.fill(path,with:.color(color))
-            }
-            box(-9,9,7,12,3,.white)
-            box(3,9,7,12,3,.white)
-            box(-16,-6,32,14,6,glow)
-            box(-10,-8,20,23,6,.white)
-            box(-5,2,10,6,2,horizon)
-            box(8,-34,2,12,1,.white)
-            box(6,-37,6,6,3,glow)
-            box(-18,-28,36,28,13,.white)
-            box(-16,-24,28,19,9,.vitaInk)
-            box(-10,-18,3,6,1.5,glow)
-            box(1,-18,3,6,1.5,glow)
+        return Canvas { ctx, size in
+            draw(in:&ctx, size:size, horizon:horizon, glow:glow)
         }
         .background(LinearGradient(colors:[Color(red:0.04,green:0.07,blue:0.19),horizon.opacity(0.85)], startPoint:.top,endPoint:.bottomTrailing).background(Color.vitaInk))
         .accessibilityHidden(true)
+    }
+
+    private func draw(in ctx: inout GraphicsContext, size: CGSize, horizon: Color, glow: Color) {
+        let w = size.width, h = size.height
+        for i in 1...54 {
+            let xSeed: Int = (i * 79 + day * 13) % 193
+            let x: CGFloat = CGFloat(xSeed) * (w / 193.0)
+            let square: Int = i * i
+            let ySeed: Int = (square * 29 + day * 7) % 157
+            let y: CGFloat = CGFloat(ySeed) * (h / 157.0) * 0.8
+            let r: CGFloat = i%8 == 0 ? 1.7 : 0.8
+            ctx.fill(Path(ellipseIn: CGRect(x:x,y:y,width:2*r,height:2*r)), with:.color(.white.opacity(0.7)))
+        }
+        let radius = min(w*0.132,h*0.215)
+        let center = CGPoint(x:w*0.765,y:h*0.37)
+        var planet = ctx
+        planet.translateBy(x:center.x,y:center.y)
+        planet.rotate(by:.degrees(-25 + Double(day%11)*3))
+        let disk = CGRect(x:-radius,y:-radius,width:radius*2,height:radius*2)
+        for i in [3,2,1] {
+            let d = CGFloat(i)*radius*0.23
+            planet.fill(Path(ellipseIn:disk.insetBy(dx:-d,dy:-d)),with:.color(glow.opacity(0.09)))
+        }
+        planet.fill(Path(ellipseIn:disk),with:.linearGradient(Gradient(colors:[.white,glow,horizon]),start:CGPoint(x:0,y:-radius),end:CGPoint(x:0,y:radius)))
+        let orbit = CGRect(x:-radius*1.63,y:-radius*0.26,width:radius*3.26,height:radius*0.52)
+        planet.stroke(Path(ellipseIn:orbit),with:.color(.white.opacity(0.75)),lineWidth:1.6)
+        for i in 0..<3 {
+            var ridge = Path()
+            ridge.move(to:CGPoint(x:0,y:h))
+            for j in 0...14 {
+                let ridgeSeed: Int = (j * 29 + i * 7 + island * 8) % 19
+                let elevation: CGFloat = CGFloat(ridgeSeed) * 0.009
+                let baseline: CGFloat = 0.73 + CGFloat(i) * 0.105
+                let y: CGFloat = h * (baseline - elevation)
+                ridge.addLine(to:CGPoint(x:w*CGFloat(j)/14,y:y))
+            }
+            ridge.addLine(to:CGPoint(x:w,y:h))
+            ridge.closeSubpath()
+            ctx.fill(ridge,with:.color(Color.vitaInk.opacity(0.38+Double(i)*0.24)))
+        }
+        // A tiny explorer with a glass visor, backpack and antenna.
+        var bot = ctx
+        bot.translateBy(x:w*0.79,y:h*0.75)
+        let scale = min(1.25,min(w/300,h/175))
+        bot.scaleBy(x:scale,y:scale)
+        func box(_ x: CGFloat,_ y: CGFloat,_ width: CGFloat,_ height: CGFloat,_ r: CGFloat,_ color: Color) {
+            let path = Path(roundedRect:CGRect(x:x,y:y,width:width,height:height),cornerRadius:r)
+            bot.fill(path,with:.color(color))
+        }
+        box(-9,9,7,12,3,.white)
+        box(3,9,7,12,3,.white)
+        box(-16,-6,32,14,6,glow)
+        box(-10,-8,20,23,6,.white)
+        box(-5,2,10,6,2,horizon)
+        box(8,-34,2,12,1,.white)
+        box(6,-37,6,6,3,glow)
+        box(-18,-28,36,28,13,.white)
+        box(-16,-24,28,19,9,.vitaInk)
+        box(-10,-18,3,6,1.5,glow)
+            box(1,-18,3,6,1.5,glow)
     }
 }
 
