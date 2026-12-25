@@ -358,7 +358,7 @@ struct PlanView: View {
                     VitaMenuRow(title: "賽事倒數", detail: "完賽目標、分段配速與裝備", symbol: "flag.checkered", tint: .vitaCoral)
                 }
                 NavigationLink(value: RitualDestination.challenge) {
-                    VitaMenuRow(title: "Operation 66", detail: "自律任務與歷次挑戰", symbol: "checkmark.seal.fill", tint: .vitaPurple)
+                    VitaMenuRow(title: "星航 66", detail: "每日冒險、星圖與收藏卡", symbol: "sparkles", tint: .vitaPurple)
                 }
             }
             Section {
@@ -695,6 +695,11 @@ private struct VitaDayVersionView: View {
         List {
             Section {
                 LabeledContent("VitaDay", value: Self.displayVersion)
+            }
+            Section("第 18 版 · 2026 年 12 月 26 日") {
+                Label("星航 66 自動安排每日任務，支援計時、換題和心得。", systemImage: "sparkles")
+                Label("探索六座星島，累積經驗值、連勝和 66 張收藏卡。", systemImage: "star.fill")
+                Label("首頁與小工具同步任務，歷次挑戰與打卡紀錄保留。", systemImage: "clock.arrow.circlepath")
             }
             Section("第 17 版 · 2026 年 12 月 26 日") {
                 Label("從飲水頁執行水分同步，已安裝的捷徑可繼續使用。", systemImage: "drop.fill")
