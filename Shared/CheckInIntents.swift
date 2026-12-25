@@ -60,7 +60,9 @@ struct FinishHabitIntent: AppIntent {
     @Parameter(title: "日期") var dateKey: String
 
     init() {}
-    init(round: UUID, task: Int, date: Date) {
+    @Parameter(title: "任務內容") var expectedTitle: String?
+    init(round: UUID, task: Int, date: Date, title: String) {
+        expectedTitle = title
         roundID = round.uuidString
         index = task
         dateKey = Plan.key(date)
@@ -68,8 +70,13 @@ struct FinishHabitIntent: AppIntent {
 
     func perform() async throws -> some IntentResult {
         guard let id = UUID(uuidString: roundID) else { return .result() }
+        let now = Date()
         try PlanRepository.widget().update {
-            $0.finishTask(round: id, index: index, key: dateKey, now: Date())
+            if let expectedTitle {
+                guard let round = $0.challenges.last, round.id == id, round.tasks.indices.contains(index),
+                      round.mission(round.day(on: now), index).title == expectedTitle else { return }
+            }
+            $0.finishTask(round: id, index: index, key: dateKey, now: now)
         }
         WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.challengeKind)
         return .result()
