@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '1.17'
-    CURRENT_PROJECT_VERSION: '17'
+    MARKETING_VERSION: '1.18'
+    CURRENT_PROJECT_VERSION: '18'
     RITUAL_BUNDLE_ID: com.dailyritual.personal
     RITUAL_APP_GROUP: group.com.dailyritual.personal
     TARGETED_DEVICE_FAMILY: '1,2'
