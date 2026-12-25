@@ -103,6 +103,7 @@ struct ReminderSettingsView: View {
                 Text("依「計畫」裡的每週運動排程提醒。休息日與空白日會跳過。")
             }
         }
+        .vitaPage()
         .navigationTitle("提醒設定")
     }
 

@@ -1,13 +1,13 @@
 import SwiftUI
 
-extension Color {
-    static let hydrationBlue = Color(red: 0.08, green: 0.39, blue: 0.70)
-}
-
 struct HydrationView: View {
     @EnvironmentObject private var store: Store
     @State private var selectedDate: Date?
     @State private var choosingDate = false
+
+    init(initialDate: Date? = nil) {
+        _selectedDate = State(initialValue: initialDate.flatMap { Calendar.current.isDateInToday($0) ? nil : $0 })
+    }
 
     var body: some View {
         let date = selectedDate ?? Date()
@@ -25,17 +25,15 @@ struct HydrationView: View {
                 if today {
                     ProgressView(value: Double(min(total, hydration.dailyGoal)), total: Double(hydration.dailyGoal))
                         .tint(.white)
-                    Text("每日目標 \(hydration.dailyGoal) mL").font(.caption)
+                    Text(total >= hydration.dailyGoal ? "已達成每日目標 · \(hydration.dailyGoal) mL" : "目標 \(hydration.dailyGoal) mL · 還差 \(hydration.dailyGoal - total) mL")
+                        .font(.subheadline.weight(.medium))
                 }
             }
             .foregroundStyle(.white)
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(LinearGradient(colors: [Color(red: 0.10, green: 0.29, blue: 0.57), .hydrationBlue],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
+            .background { VitaLandscape(water: true) }
+            .clipShape(RoundedRectangle(cornerRadius: 24))
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
 
@@ -65,7 +63,8 @@ struct HydrationView: View {
                             }
                         } label: {
                             HStack {
-                                Label(preset.name, systemImage: preset.displayIcon.symbol)
+                                VitaGlyph(symbol: preset.displayIcon.symbol, tint: .hydrationBlue)
+                                Text(preset.name).font(.headline)
                                 Spacer()
                                 Text("+\(preset.milliliters) mL").monospacedDigit()
                             }
@@ -121,7 +120,7 @@ struct HydrationView: View {
 #endif
         }
         .scrollContentBackground(.hidden)
-        .background(Color.hydrationBlue.opacity(0.08))
+        .background { VitaBackdrop(tint: .hydrationBlue) }
         .navigationTitle("飲水")
         .sheet(isPresented: $choosingDate) {
             RecordDatePicker(date: date) { chosen in
@@ -153,7 +152,8 @@ private struct DrinkPresetsView: View {
                         editing = preset
                     } label: {
                         HStack {
-                            Label(preset.name, systemImage: preset.displayIcon.symbol)
+                            VitaGlyph(symbol: preset.displayIcon.symbol, tint: .hydrationBlue)
+                                Text(preset.name).font(.headline)
                             Spacer()
                             Text("\(preset.milliliters) mL").monospacedDigit().foregroundStyle(.secondary)
                         }

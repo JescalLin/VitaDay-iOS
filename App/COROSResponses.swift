@@ -231,8 +231,7 @@ enum COROSResponses {
     }
 
     private static func lines(in response: String) -> [String] {
-        let unwrapped = (try? JSONSerialization.jsonObject(with: Data(response.utf8), options: .fragmentsAllowed)) as? String
-        return (unwrapped ?? response).trimmingCharacters(in: .whitespacesAndNewlines)
+        return COROSHealth.unwrapped(response).trimmingCharacters(in: .whitespacesAndNewlines)
             .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 

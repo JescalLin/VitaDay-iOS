@@ -47,6 +47,10 @@ struct Plan: Codable {
     var healthReports = HealthReports()
     var inBodyReports = InBodyReports()
     var corosTraining = COROSTraining()
+    var corosHealth = COROSHealth()
+    var challenges: [Operation66] = []
+    var races: [RunningRace] = []
+    var weeklyGoalKM: Int?
 
     init() {}
 
@@ -65,6 +69,10 @@ struct Plan: Codable {
         healthReports = try values.decodeIfPresent(HealthReports.self, forKey: .healthReports) ?? HealthReports()
         inBodyReports = try values.decodeIfPresent(InBodyReports.self, forKey: .inBodyReports) ?? InBodyReports()
         corosTraining = try values.decodeIfPresent(COROSTraining.self, forKey: .corosTraining) ?? COROSTraining()
+        corosHealth = try values.decodeIfPresent(COROSHealth.self, forKey: .corosHealth) ?? COROSHealth()
+        challenges = try values.decodeIfPresent([Operation66].self, forKey: .challenges) ?? []
+        races = try values.decodeIfPresent([RunningRace].self, forKey: .races) ?? []
+        weeklyGoalKM = try values.decodeIfPresent(Int.self, forKey: .weeklyGoalKM)
     }
 
     static var template: Plan {
@@ -99,12 +107,32 @@ struct Plan: Codable {
         return date
     }
 
+    // The repository validates every record on every write, including widget taps.
+    // Check Gregorian civil dates without allocating a DateFormatter for each row.
     static func isDateKey(_ key: String) -> Bool {
-        let formatter = dateKeyFormatter()
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        guard let date = formatter.date(from: key) else { return false }
-        return formatter.string(from: date) == key
+        guard key.utf8.count == 10 else { return false }
+        var year = 0, month = 0, day = 0
+        for (index, byte) in key.utf8.enumerated() {
+            if index == 4 || index == 7 {
+                guard byte == 45 else { return false }
+                continue
+            }
+            guard (48...57).contains(byte) else { return false }
+            let digit = Int(byte) - 48
+            if index < 4 { year = year * 10 + digit }
+            else if index < 7 { month = month * 10 + digit }
+            else { day = day * 10 + digit }
+        }
+        guard year > 0, (1...12).contains(month), day > 0 else { return false }
+        switch month {
+        case 2:
+            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+            return day <= (leap ? 29 : 28)
+        case 4, 6, 9, 11: return day <= 30
+        default: return day <= 31
+        }
     }
+
     private static func dateKeyFormatter() -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -230,18 +258,21 @@ extension Plan {
     var isValid: Bool {
         guard version == 1, workouts.count == 7, Set(categories).count == categories.count, Set(supplements.map(\.id)).count == supplements.count else { return false }
         guard supplements.allSatisfy({ s in !s.name.isEmpty && categories.contains(s.category) && s.days.allSatisfy{ (0...6).contains($0) } }) else { return false }
-        guard hydration.isValid, reminders.isValid, healthReports.isValid, inBodyReports.isValid else { return false }
+        if let weeklyGoalKM, !(1...1000).contains(weeklyGoalKM) { return false }
+        guard races.allSatisfy(\.isValid), Set(races.map(\.id)).count == races.count else { return false }
+        guard challenges.allSatisfy(\.isValid), Set(challenges.map(\.id)).count == challenges.count else { return false }
+        guard corosHealth.isValid, hydration.isValid, reminders.isValid, healthReports.isValid, inBodyReports.isValid else { return false }
         guard Set(bodyMeasurements.map(\.id)).count == bodyMeasurements.count,
               bodyMeasurements.allSatisfy(\.isValid), corosTraining.isValid else { return false }
         guard workoutCheckIns.allSatisfy({ key, checkIn in
             Self.isDateKey(key) && !checkIn.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }) else { return false }
-        return records.allSatisfy { key, r in key == r.date && Set(r.entries.map(\.id)).count == r.entries.count && r.entries.allSatisfy { ["pending", "taken", "skipped"].contains($0.state) } }
+        return records.allSatisfy { key, r in Self.isDateKey(key) && key == r.date && Set(r.entries.map(\.id)).count == r.entries.count && r.entries.allSatisfy { ["pending", "taken", "skipped"].contains($0.state) } }
     }
 }
 
 enum RitualDestination: String, Hashable {
-    case today, water
+    case today, water, races, challenge, mileage, health
 
     var url: URL { URL(string: "dailyritual://\(rawValue)")! }
 
@@ -362,6 +393,20 @@ struct Hydration: Codable {
         let key = Plan.key(date)
         records[key]?.removeAll { $0.id == entryID }
         if records[key]?.isEmpty == true { records.removeValue(forKey: key) }
+    }
+
+    // Only new samples are eligible by default. Replaying a saved UUID must
+    // never create a second sample, even after a widget reload or a restore.
+    func directWaterBatch(since: Date, exported: Set<String>) -> [DrinkEntry] {
+        var seen = Set<UUID>()
+        var batch: [DrinkEntry] = []
+        for entry in records.values.joined() {
+            guard entry.time >= since, entry.healthShortcutSynced != true,
+                  !exported.contains(entry.id.uuidString), seen.insert(entry.id).inserted else { continue }
+            batch.append(entry)
+            if batch.count == 200 { break }
+        }
+        return batch
     }
 
     var pendingHealthWater: [HealthWaterRecord] {

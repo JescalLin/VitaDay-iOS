@@ -14,9 +14,10 @@ import WidgetKit
     let healthWater = HealthWaterSync()
 #endif
     private var repository: PlanRepository?
+    private var syncTask: Task<Void, Never>?
 
     func activate() {
-        if load() { syncCOROS() }
+        if load() { syncCOROS(automatic: true) }
     }
 
     @discardableResult func load() -> Bool {
@@ -40,7 +41,7 @@ import WidgetKit
         }
     }
 
-    func syncCOROS(restartHistory: Bool = false) {
+    func syncCOROS(restartHistory: Bool = false, automatic: Bool = false) {
         guard ready, !corosSyncing else { return }
         corosConnected = COROSClient.connected
         guard corosConnected else { return }
@@ -54,8 +55,11 @@ import WidgetKit
         }
         corosSyncing = true
         corosStatus = nil
-        Task {
+        syncTask = Task {
             defer {
+                syncTask = nil
+                WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.trainingKind)
+                WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.mileageKind)
                 corosHistoryProgress = nil
                 corosSyncing = false
             }
@@ -66,7 +70,8 @@ import WidgetKit
                     activitySyncThrough: plan.corosTraining.activitySyncThrough,
                     sleepSyncThrough: plan.corosTraining.sleepSyncThrough
                 )
-                let missing = data.missingSections
+                try Task.checkCancellation()
+                var missing = data.missingSections
                 if data.schedule != nil || data.activities != nil || data.sleep != nil {
                     guard update(reloadWidgets: false, {
                         $0.corosTraining.merge(schedule: data.schedule, covering: data.dates,
@@ -83,15 +88,31 @@ import WidgetKit
                         }
                     }) else { return }
                 }
+                let health = plan.corosHealth
+                let recent = health.updated.values.max().map { Calendar.current.isDateInToday($0) && abs($0.timeIntervalSinceNow) < 900 } ?? false
+                if !automatic || !recent || health.updated.count < COROSHealth.Source.allCases.count {
+                    corosHistoryProgress = "正在同步 HRV、健康與 EvoLab"
+                    let (batch, failed) = try await COROSClient.health(using: connection, initial: restartHistory || health.updated.isEmpty)
+                    try Task.checkCancellation()
+                    if !batch.updated.isEmpty || !batch.days.isEmpty {
+                        guard update(reloadWidgets: false, { $0.corosHealth.merge(batch) }) else { return }
+                        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.healthKind)
+                    }
+                    missing += failed
+                    corosHistoryProgress = nil
+                }
                 if !missing.isEmpty {
                     corosStatus = "\(missing.joined(separator: "、"))未更新，下次開啟 VitaDay 時會重試。"
                 }
                 try await backfillCOROSHistory(using: connection)
+            } catch is CancellationError {
+                return
             } catch COROSClient.Failure.authorizationExpired {
                 try? COROSClient.disconnect()
                 corosConnected = false
                 corosStatus = COROSClient.Failure.authorizationExpired.localizedDescription
             } catch {
+                if Task.isCancelled { return }
                 corosStatus = error.localizedDescription
             }
         }
@@ -101,6 +122,8 @@ import WidgetKit
         var messages = [corosStatus].compactMap { $0 }
         do {
             try await backfillCOROSSleep(using: connection)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch COROSClient.Failure.authorizationExpired {
             throw COROSClient.Failure.authorizationExpired
         } catch {
@@ -109,6 +132,8 @@ import WidgetKit
         }
         do {
             try await backfillCOROSActivities(using: connection)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch COROSClient.Failure.authorizationExpired {
             throw COROSClient.Failure.authorizationExpired
         } catch {
@@ -129,7 +154,9 @@ import WidgetKit
         while let cursor = plan.corosTraining.sleepHistoryStart,
               let range = COROSTraining.previousSleepRange(before: cursor) {
             corosHistoryProgress = "正在補齊 \(Plan.displayDate(range.upperBound)) 以前的睡眠"
+            try Task.checkCancellation()
             let batch = try await COROSClient.importSleepBatch(in: range, using: connection)
+            try Task.checkCancellation()
             guard update(reloadWidgets: false, {
                 guard $0.corosTraining.sleepHistoryStart == cursor else { return }
                 $0.corosTraining.merge(schedule: nil, covering: batch.dates, activities: nil, sleep: batch.records)
@@ -142,7 +169,9 @@ import WidgetKit
         while let cursor = plan.corosTraining.activityHistoryStart,
               let range = COROSTraining.previousActivityRange(before: cursor) {
             corosHistoryProgress = "正在補齊歷史活動"
+            try Task.checkCancellation()
             let batch = try await COROSClient.importActivityBatch(in: range, using: connection)
+            try Task.checkCancellation()
             guard update(reloadWidgets: false, {
                 guard $0.corosTraining.activityHistoryStart == cursor else { return }
                 $0.corosTraining.merge(schedule: nil, covering: batch.dates, activities: batch.records)
@@ -167,7 +196,14 @@ import WidgetKit
     }
 
     @discardableResult func replacePlan(with replacement: Plan) -> Bool {
-        if ready { return save { try $0.replace(with: replacement) } }
+        if ready {
+            let saved = save { try $0.replace(with: replacement) }
+            if saved {
+                syncTask?.cancel()
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            return saved
+        }
         do {
             _ = try localRepository().replace(with: replacement)
             activate()
@@ -192,15 +228,20 @@ import WidgetKit
 #if VITADAY_HEALTHKIT
             if hydrationChanged { healthWater.sync(next.hydration) }
 #endif
+            let trainingChanged = next.workouts != plan.workouts || next.workoutCheckIns != plan.workoutCheckIns
+            let challengeChanged = next.challenges.last != plan.challenges.last
+            let racesChanged = next.races != plan.races
+            let goalChanged = next.weeklyGoalKM != plan.weeklyGoalKM
             let refreshWidgets = hydrationChanged || next.hydration.presets != plan.hydration.presets ||
                 next.hydration.dailyGoal != plan.hydration.dailyGoal
             plan = next
             guard reloadWidgets else { return true }
-            if refreshWidgets {
-                WidgetCenter.shared.reloadAllTimelines()
-            } else {
-                WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.widgetKind)
-            }
+            if racesChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.raceKind) }
+            if goalChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.mileageKind) }
+            if refreshWidgets { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.hydrationWidgetKind) }
+            WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.widgetKind)
+            if trainingChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.trainingKind) }
+            if challengeChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.challengeKind) }
             return true
         } catch {
             self.error = "儲存失敗：\(error.localizedDescription)"
@@ -208,10 +249,10 @@ import WidgetKit
         }
     }
     func removeDrink(id: UUID, on date: Date) {
+        guard update({ $0.hydration.remove(entryID: id, on: date) }) else { return }
 #if VITADAY_HEALTHKIT
         healthWater.stageDeletion(id)
 #endif
-        update { $0.hydration.remove(entryID: id, on: date) }
     }
 
     func loadTemplate() {

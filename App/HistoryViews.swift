@@ -27,21 +27,10 @@ struct HistoryView: View {
                 }
                 .pickerStyle(.segmented)
 
+                COROSHealthCard(date: Date())
                 waterCard(summary)
                 sleepCard(summary)
                 RunningMileageView(activities: store.plan.corosTraining.completed)
-                NavigationLink {
-                    HealthReportsView()
-                } label: {
-                    RitualCard {
-                        HStack {
-                            Label("健康報告", systemImage: "heart.text.square").font(.headline)
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
 
                 HStack {
                     Text("每日紀錄").font(.headline).accessibilityAddTraits(.isHeader)
@@ -65,7 +54,7 @@ struct HistoryView: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
-        .background(Color.ritualGreen.opacity(0.05))
+        .background { VitaBackdrop() }
         .navigationTitle("紀錄")
     }
 
@@ -367,12 +356,12 @@ struct WellnessMetric: View {
             Text(label).font(.caption).foregroundStyle(.secondary)
             Text(value)
                 .font(.system(.headline, design: .rounded).weight(.semibold))
-                .monospacedDigit()
+                .monospacedDigit().minimumScaleFactor(0.78)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11))
+        .background(Color.vitaPaper, in: RoundedRectangle(cornerRadius: 13))
         .accessibilityElement(children: .combine)
     }
 }

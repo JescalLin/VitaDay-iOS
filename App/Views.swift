@@ -1,10 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension Color {
-    static let ritualGreen = Color(red: 0.20, green: 0.40, blue: 0.31)
-    static let ritualMint = Color(red: 0.77, green: 0.88, blue: 0.70)
-}
 private let weekdays = ["一","二","三","四","五","六","日"]
 private let times = ["起床後","早餐後","午餐後","晚餐後","睡前","其他"]
 private extension WorkoutSport {
@@ -40,12 +36,13 @@ private struct WorkoutIcons: View {
 }
 struct RitualCard<Content: View>: View {
     @ViewBuilder var content: Content
-    var body: some View { content.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24)) }
+    var body: some View { content.padding(18).frame(maxWidth: .infinity, alignment: .leading).modifier(VitaSurface()) }
 }
 struct MainView: View {
     let delegate: RitualAppDelegate
     @State private var tab = Tab.today
     @State private var waterStack = UUID()
+    @State private var planPath: [RitualDestination] = []
     @State private var todayStack = UUID()
 
     private enum Tab: Hashable {
@@ -61,7 +58,17 @@ struct MainView: View {
                 .id(waterStack)
                 .tabItem { Label("飲水", systemImage: "drop") }.tag(Tab.water)
             NavigationStack { HistoryView() }.tabItem { Label("紀錄", systemImage: "calendar") }.tag(Tab.history)
-            NavigationStack { PlanView() }.tabItem { Label("計畫", systemImage: "square.grid.2x2") }.tag(Tab.plan)
+            NavigationStack(path: $planPath) {
+                PlanView().navigationDestination(for: RitualDestination.self) { route in
+                    switch route {
+                    case .races: RaceListView()
+                    case .challenge: ChallengeView()
+                    case .mileage: MileageGoalView()
+                    case .health: COROSHealthView()
+                    default: EmptyView()
+                    }
+                }
+            }.tabItem { Label("計畫", systemImage: "square.grid.2x2") }.tag(Tab.plan)
             NavigationStack { SettingsView() }.tabItem { Label("我的", systemImage: "person.crop.circle") }.tag(Tab.settings)
         }
         .tint(tab == .water ? .hydrationBlue : .ritualGreen)
@@ -75,6 +82,9 @@ struct MainView: View {
         case .today:
             todayStack = UUID()
             tab = .today
+        case .races, .challenge, .mileage, .health:
+            planPath = [destination]
+            tab = .plan
         case .water:
             waterStack = UUID()
             tab = .water
@@ -89,64 +99,64 @@ struct TodayView: View {
     var body: some View {
         let date = selectedDate ?? Date()
         let r = store.plan.record(date)
-        let checkIn = store.plan.workoutCheckIns[r.date]
-        let arrangement = store.plan.workoutArrangement(on: date)
-        let workout = arrangement.title
-        let workoutCompleted = checkIn != nil
-        let taken = r.entries.filter {$0.state == "taken"}.count
-        let skipped = r.entries.filter {$0.state == "skipped"}.count
-        let handled = taken + skipped
-        let fraction = r.entries.isEmpty ? 0.0 : Double(handled)/Double(r.entries.count)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                DailyEncouragementView()
-                Button {
-                    choosingDate = true
-                } label: {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
                     HStack {
-                        Text(Plan.displayDate(date)).monospacedDigit().fontWeight(.semibold)
+                        Button { choosingDate = true } label: {
+                            HStack(spacing: 7) {
+                                Text(date.formatted(.dateTime.locale(Locale(identifier: "zh_Hant_TW")).month().day().weekday(.wide)))
+                                    .font(.title3.bold())
+                                Image(systemName: "chevron.down").font(.caption.bold())
+                            }.frame(minHeight: 44)
+                        }.buttonStyle(.plain)
+                        .accessibilityLabel("選擇打卡日期，\(Plan.displayDate(date))")
                         Spacer()
-                        Image(systemName: "calendar")
+                        if selectedDate != nil {
+                            Button("今天") { selectedDate = nil }.buttonStyle(.bordered)
+                        } else {
+                            Button { choosingDate = true } label: {
+                                Image(systemName: "calendar").frame(width: 44, height: 44)
+                            }.accessibilityLabel("開啟日曆")
+                        }
                     }
-                    .padding(.vertical, 4)
+                    TodayHero(date: date)
+                    TodayProgress(date: date, scroll: proxy, record: r)
+                    if Calendar.current.isDateInToday(date) { RaceCountdownCard() }
+                    if store.corosConnected || !store.plan.corosHealth.days.isEmpty {
+                        COROSHealthCard(date: date)
+                    }
+                    ChallengeCard(date: date).id(DailyAnchor.challenge)
+                    supplementSection(r, date: date).id(DailyAnchor.medicine)
+                    Text("本週訓練").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                    TodayWorkoutWeek(date: date, plan: store.plan)
+                    Text("圓點代表已打卡 · 點日期查看課表").font(.caption).foregroundStyle(.secondary)
+                    COROSTodayCard(date: date)
+                    RitualCard { DailyEncouragementView() }
                 }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("選擇打卡日期，\(Plan.displayDate(date))")
-                HStack(spacing: 18) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 6) {
-                            WorkoutIcons(sports: arrangement.sports)
-                            Text(arrangement.fromCOROS ? "當日安排 · COROS" : "當日安排")
-                        }
-                        .font(.subheadline).foregroundStyle(Color.ritualMint)
-                        Text(workout)
-                            .font(.title.bold())
-                            .fixedSize(horizontal: false, vertical: true)
-                        if arrangement.canCheckIn || workoutCompleted {
-                            if let checkIn, checkIn.title != workout {
-                                Text("已打卡：\(checkIn.title)").font(.caption)
-                            }
-                            Button {
-                                store.update { $0.setWorkoutCompleted(!workoutCompleted, on: date) }
-                            } label: {
-                                Label(workoutCompleted ? "已完成 · 取消打卡" : "標記運動完成",
-                                      systemImage: workoutCompleted ? "checkmark.circle.fill" : "circle")
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(.white)
-                        }
-                        Text("已服用 \(taken) ・略過 \(skipped) ・待處理 \(r.entries.count-handled)").font(.caption)
-                    }
-                    Spacer(minLength: 0)
-                    ZStack {
-                        Circle().stroke(.white.opacity(0.18), lineWidth: 9)
-                        Circle().trim(from: 0, to: fraction).stroke(Color.ritualMint, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90))
-                        VStack(spacing: 2) { Text("\(handled)/\(r.entries.count)").font(.title2.bold().monospacedDigit()); Text("已處理").font(.caption2) }
-                    }.frame(width: 84, height: 84).accessibilityLabel("已處理 \(handled) 項，共 \(r.entries.count) 項")
-                }.padding(22).foregroundStyle(.white).background(Color.ritualGreen.gradient, in: RoundedRectangle(cornerRadius: 26))
-                COROSTodayCard(date: date)
-                TodayWorkoutWeek(date: date, plan: store.plan)
+                .padding(.horizontal, 18).padding(.bottom, 28)
+                .frame(maxWidth: 660).frame(maxWidth: .infinity)
+            }
+        }
+        .background { VitaBackdrop() }
+        .navigationTitle("VitaDay")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $choosingDate) {
+            RecordDatePicker(date: date) { chosen in
+                selectedDate = Calendar.current.isDateInToday(chosen) ? nil : chosen
+            }
+        }
+    }
+
+    private func supplementSection(_ r: DailyRecord, date: Date) -> some View {
+        let taken = r.entries.filter { $0.state == "taken" }.count
+        let skipped = r.entries.filter { $0.state == "skipped" }.count
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("保健品與用藥").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if !r.entries.isEmpty {
+                Text("已服用 \(taken) · 略過 \(skipped) · 待處理 \(r.entries.count - taken - skipped)")
+                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+            }
                 if r.entries.isEmpty { RitualCard { VStack(alignment: .leading, spacing: 7) { Label("沒有安排的保健品", systemImage: "leaf").font(.headline); Text("到「計畫」新增品項，或匯入預設範本。").font(.subheadline).foregroundStyle(.secondary) } } }
                 ForEach(times + Set(r.entries.map{$0.item.time}).subtracting(times).sorted(), id: \.self) { time in
                     let group = r.entries.filter {$0.item.time == time}
@@ -157,7 +167,7 @@ struct TodayView: View {
                                 if e.id != group.first?.id { Divider() }
                                 HStack(alignment: .top, spacing: 12) {
                                     Button { store.update { $0.mark(date, id: e.id, state: e.state == "taken" ? "pending" : "taken") } } label: {
-                                        Image(systemName: e.state == "taken" ? "checkmark.circle.fill" : e.state == "skipped" ? "minus.circle.fill" : "circle").font(.system(size: 29)).foregroundStyle(e.state == "pending" ? Color.secondary : Color.ritualGreen)
+                                        Image(systemName: e.state == "taken" ? "checkmark.circle.fill" : e.state == "skipped" ? "minus.circle.fill" : "circle").font(.system(size: 25)).frame(width: 44, height: 44).foregroundStyle(e.state == "pending" ? Color.secondary : Color.ritualGreen)
                                     }.buttonStyle(.plain).accessibilityLabel(e.state == "taken" ? "取消\(e.item.name)打卡" : "打卡\(e.item.name)")
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(e.item.name).font(.headline).strikethrough(e.state == "taken")
@@ -171,15 +181,6 @@ struct TodayView: View {
                         }
                     } }
                 }
-            }.padding(20)
-        }
-        .background(Color.ritualGreen.opacity(0.05))
-        .navigationTitle("VitaDay")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $choosingDate) {
-            RecordDatePicker(date: date) { chosen in
-                selectedDate = Calendar.current.isDateInToday(chosen) ? nil : chosen
-            }
         }
     }
 }
@@ -210,17 +211,17 @@ private struct TodayWorkoutWeek: View {
                 } label: {
                     VStack(spacing: 5) {
                         Text(weekday)
-                            .font(.headline)
+                            .font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(day, format: .dateTime.day())
+                            .font(.headline.monospacedDigit())
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                         if !dynamicTypeSize.isAccessibilitySize {
                             Image(systemName: (arrangement.sports.first ?? .other).symbol)
                                 .font(.caption)
-                            Text(arrangement.title)
-                                .font(.caption2)
-                                .lineLimit(2, reservesSpace: true)
-                                .multilineTextAlignment(.center)
                         }
+                        Circle().fill(plan.workoutCheckIns[Plan.key(day)] != nil ? accent : Color.clear)
+                            .frame(width: 5, height: 5)
                     }
                     .padding(.horizontal, 2)
                     .padding(.vertical, 8)
@@ -232,6 +233,7 @@ private struct TodayWorkoutWeek: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("星期\(weekday)，\(arrangement.title)")
+                .accessibilityValue(plan.workoutCheckIns[Plan.key(day)] != nil ? "已打卡" : "")
                 .accessibilityHint("查看完整課表")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -278,7 +280,7 @@ private struct TodayWorkoutSchedule: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
             }
-            .background(Color.ritualGreen.opacity(0.05))
+            .background { VitaBackdrop() }
             .navigationTitle("星期\(weekday)課表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -349,6 +351,17 @@ struct PlanView: View {
     var body: some View {
         List {
             Section {
+                NavigationLink(value: RitualDestination.mileage) {
+                    VitaMenuRow(title: "跑量與每週目標", detail: "COROS 距離與運動月曆", symbol: "chart.bar.fill", tint: .ritualGreen)
+                }
+                NavigationLink(value: RitualDestination.races) {
+                    VitaMenuRow(title: "賽事倒數", detail: "完賽目標、分段配速與裝備", symbol: "flag.checkered", tint: .vitaCoral)
+                }
+                NavigationLink(value: RitualDestination.challenge) {
+                    VitaMenuRow(title: "Operation 66", detail: "自律任務與歷次挑戰", symbol: "checkmark.seal.fill", tint: .vitaPurple)
+                }
+            }
+            Section {
                 ForEach(Plan.weekDates(containing: Date()), id: \.self) { date in
                     let index = Plan.weekday(date)
                     let arrangement = store.plan.workoutArrangement(on: date, useRecordedLocal: false)
@@ -389,6 +402,7 @@ struct PlanView: View {
                 }
             }
         }
+        .vitaPage()
         .navigationTitle("我的計畫")
         .toolbar {
             Button {
@@ -589,7 +603,7 @@ struct EditSupplement: View {
     var body: some View {
         NavigationStack { Form {
             Section("基本資訊") { TextField("名稱", text: $item.name); TextField("品牌", text: $item.brand); TextField("單次劑量", text: $item.dose); Picker("分類", selection: $item.category) { ForEach(store.plan.categories,id: \.self) { Text($0).tag($0) } } }
-            Section("服用排程") { Picker("服用時段", selection: $item.time) { ForEach(times,id: \.self) { Text($0).tag($0) } }; HStack(spacing: 4) { ForEach(0..<7) { i in Button { if item.days.contains(i) { item.days.removeAll{$0 == i} } else { item.days.append(i); item.days.sort() } } label: { Text(weekdays[i]).font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical,10).foregroundStyle(item.days.contains(i) ? .white : .primary).background(item.days.contains(i) ? Color.ritualGreen : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityAddTraits(item.days.contains(i) ? [.isSelected] : []) } }; Toggle("選擇性補充（可略過）", isOn: $item.optional); Toggle("啟用", isOn: $item.enabled) }
+            Section("服用排程") { Picker("服用時段", selection: $item.time) { ForEach(times,id: \.self) { Text($0).tag($0) } }; HStack(spacing: 4) { ForEach(0..<7) { i in Button { if item.days.contains(i) { item.days.removeAll{$0 == i} } else { item.days.append(i); item.days.sort() } } label: { Text(weekdays[i]).font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical,10).foregroundStyle(item.days.contains(i) ? .white : .primary).background(item.days.contains(i) ? Color.vitaPine : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityAddTraits(item.days.contains(i) ? [.isSelected] : []) } }; Toggle("選擇性補充（可略過）", isOn: $item.optional); Toggle("啟用", isOn: $item.enabled) }
             Section("備註") { TextField("注意事項", text: $item.note, axis: .vertical).lineLimit(3...8) }
         }.navigationTitle("保健品設定").toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("儲存") { item.name = item.name.trimmingCharacters(in: .whitespacesAndNewlines); if store.update({ p in if let i = p.supplements.firstIndex(where: {$0.id == item.id}) { p.supplements[i] = item } else { p.supplements.append(item) }; p.refreshToday() }) { dismiss() } }.disabled(item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || item.days.isEmpty) } } }
     }
@@ -627,17 +641,17 @@ struct SettingsView: View {
                 NavigationLink {
                     HealthReportsView()
                 } label: {
-                    Label("健康報告", systemImage: "heart.text.square")
+                    VitaMenuRow(title: "健康報告", detail: "年度檢查與參考值", symbol: "heart.text.square.fill", tint: .ritualGreen)
                 }
                 NavigationLink {
                     InBodyReportsView()
                 } label: {
-                    Label("InBody", systemImage: "figure.stand")
+                    VitaMenuRow(title: "InBody", detail: "身體組成與量測比較", symbol: "figure.stand", tint: .vitaPurple)
                 }
                 NavigationLink {
                     COROSTrainingView()
                 } label: {
-                    Label("COROS 訓練", systemImage: "figure.run")
+                    VitaMenuRow(title: "COROS 訓練", detail: store.corosConnected ? "已連結 · 查看最近同步" : "連結帳號與課表", symbol: "figure.run", tint: .vitaCoral)
                 }
             }
             Section("本機資料") {
@@ -649,21 +663,52 @@ struct SettingsView: View {
                 Button { do { doc = ExportFile(data: try store.exportJSON()); type = .json; exporting = true } catch { store.error = error.localizedDescription } } label: { Label("匯出完整 JSON 備份", systemImage: "square.and.arrow.up") }
                 Button { doc = ExportFile(data: Data(store.plan.csv().utf8)); type = .commaSeparatedText; exporting = true } label: { Label("匯出用藥 CSV 紀錄", systemImage: "tablecells") }
                 Button { importing = true } label: { Label("匯入 JSON 備份", systemImage: "square.and.arrow.down") }
-                Text("完整 JSON 備份包含計畫、打卡、提醒設定、健康報告、InBody 與身高體重紀錄。").font(.footnote).foregroundStyle(.secondary)
+                Text("完整備份包含用藥、飲水、賽事、挑戰與 COROS、健檢及 InBody 等個人資料，請妥善保管。").font(.footnote).foregroundStyle(.secondary)
             }
             Section("關於") {
                 Text("VitaDay")
-                if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                    LabeledContent("版本", value: version)
+                NavigationLink {
+                    VitaDayVersionView()
+                } label: {
+                    LabeledContent("版本", value: VitaDayVersionView.displayVersion)
                 }
                 LabeledContent("作者", value: "Jescal Lin 與 GPT-6.2")
                 Text("本工具僅用於個人紀錄，內建範本不是醫療處方。").font(.footnote).foregroundStyle(.secondary)
             }
-        }.navigationTitle("我的")
+        }.vitaPage().navigationTitle("我的")
         .fileExporter(isPresented: $exporting, document: doc, contentType: type, defaultFilename: "VitaDay-\(Plan.key(Date()))") { result in if case .failure(let error) = result { store.error = error.localizedDescription } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; pendingImport = try PlanRepository.decode(Data(contentsOf: url)); showImport = true } catch { store.error = "匯入失敗：\(error.localizedDescription)" }
         }
         .confirmationDialog("匯入會取代本機現有計畫與紀錄", isPresented: $showImport) { Button("確認取代", role: .destructive) { if let p = pendingImport { store.replacePlan(with: p) }; pendingImport = nil }; Button("取消", role: .cancel) { pendingImport = nil } }
+    }
+}
+
+private struct VitaDayVersionView: View {
+    static var displayVersion: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
+        return "\(version)（\(build)）"
+    }
+
+    var body: some View {
+        List {
+            Section {
+                LabeledContent("VitaDay", value: Self.displayVersion)
+            }
+            Section("第 17 版 · 2026 年 12 月 26 日") {
+                Label("從飲水頁執行水分同步，已安裝的捷徑可繼續使用。", systemImage: "drop.fill")
+                Label("修正名稱空格造成的捷徑啟動錯誤。", systemImage: "checkmark.circle")
+                Label("健康報告集中在「我的」，原有資料完整保留。", systemImage: "heart.text.square")
+            }
+            Section("第 16 版") {
+                Text("加入 Apple 健康水分寫入與重試功能，保留捷徑同步。")
+            }
+            Section("第 15 版") {
+                Text("更新今日首頁、健康趨勢、運動課表與主畫面小工具。")
+            }
+        }
+        .vitaPage()
+        .navigationTitle("版本與更新紀錄")
     }
 }

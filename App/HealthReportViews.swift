@@ -60,6 +60,7 @@ struct HealthReportsView: View {
                 Button { addingItem = true } label: { Label("新增自訂項目", systemImage: "plus") }
             }
         }
+        .vitaPage()
         .navigationTitle("健康報告")
         .toolbar {
             Button { addingItem = true } label: { Image(systemName: "plus") }
@@ -129,6 +130,7 @@ struct MeasurementReportCategoryView<Catalog: MeasurementReportCatalog>: View {
             }
             Button { addingItem = true } label: { Label("新增自訂項目", systemImage: "plus") }
         }
+        .vitaPage()
         .navigationTitle(category)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $editing) {
@@ -237,6 +239,7 @@ private struct EditMeasurementReportResults<Catalog: MeasurementReportCatalog>: 
                     Text("可輸入數字、帶有大於或小於符號的結果，或報告上的文字。清空欄位即可移除這筆紀錄的值。")
                 }
             }
+            .vitaPage()
             .navigationTitle(Catalog.displayKey(record))
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $referenceItem) { item in
@@ -350,6 +353,7 @@ struct EditHealthReportItem<Catalog: MeasurementReportCatalog>: View {
                     }
                 }
             }
+            .vitaPage()
             .navigationTitle(standard ? "設定參考值" : referenceOnly ? "設定單位與參考值" : item == nil ? "新增檢查項目" : "編輯檢查項目")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -432,6 +436,7 @@ struct ManageHealthReportCategories<Catalog: MeasurementReportCatalog>: View {
             }
         }
         .environment(\.editMode, $sorting)
+        .vitaPage()
         .navigationTitle("管理檢查分類")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -496,6 +501,7 @@ private struct DeleteHealthReportCategory<Catalog: MeasurementReportCatalog>: Vi
                     }
                 }
             }
+            .vitaPage()
             .navigationTitle("刪除檢查分類")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
