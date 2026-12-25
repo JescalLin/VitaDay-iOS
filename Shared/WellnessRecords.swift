@@ -144,11 +144,9 @@ struct COROSTraining: Codable {
         }
     }
 
-    func sleepForTodayPage(on date: Date, today: Date = Date()) -> COROSSleep? {
-        let calendar = Calendar(identifier: .gregorian)
-        let offset = calendar.isDate(date, inSameDayAs: today) ? 0 : -1
-        guard let sleepDate = calendar.date(byAdding: .day, value: offset, to: date) else { return nil }
-        let key = Plan.key(sleepDate)
+    func sleepForTodayPage(on date: Date) -> COROSSleep? {
+        // COROS uses the wake-up day for both sleep and overnight HRV.
+        let key = Plan.key(date)
         return sleep.first { $0.date == key }
     }
 
@@ -316,5 +314,41 @@ struct WellnessSummary {
     private func average(_ values: [Int]) -> Int? {
         guard !values.isEmpty else { return nil }
         return Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
+    }
+}
+
+struct MileageSummary {
+    let week: Double
+    let month: Double
+    let target: Int?
+
+    init(plan: Plan, date: Date) {
+        let calendar = RunningMileage.calendar
+        let mileage = RunningMileage(activities: plan.corosTraining.completed)
+        week = calendar.dateInterval(of: .weekOfYear, for: date).map { mileage.distance(in: $0) } ?? 0
+        month = calendar.dateInterval(of: .month, for: date).map { mileage.distance(in: $0) } ?? 0
+        target = plan.weeklyGoalKM
+    }
+
+    var goalText: String {
+        guard let target else { return "設定每週目標" }
+        let remaining = Double(target) - week
+        return remaining <= 0 ? "本週已達標" : String(format: "還差 %.1f km", ceil(remaining * 10) / 10)
+    }
+}
+
+extension Plan {
+    // Widget actions can arrive twice or after the recorded day has changed.
+    mutating func finishTask(round: UUID, index: Int, key: String, now: Date) {
+        guard Self.key(now) == key, let last = challenges.indices.last,
+              challenges[last].id == round else { return }
+        let day = challenges[last].day(on: now)
+        guard challenges[last].checks[day]?.contains(index) != true else { return }
+        challenges[last].toggle(index, day: day, now: now)
+    }
+
+    mutating func finishTraining(key: String, title: String, now: Date) {
+        guard Self.key(now) == key, workoutArrangement(on: now).title == title else { return }
+        setWorkoutCompleted(true, on: now, now: now)
     }
 }

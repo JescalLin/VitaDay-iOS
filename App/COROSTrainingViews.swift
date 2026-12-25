@@ -58,6 +58,7 @@ struct COROSTrainingView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 connectionCard(lastImport: training.lastImport)
+                COROSHealthCard(date: Date())
 
                 Picker("COROS 紀錄", selection: $selection) {
                     ForEach(Category.allCases, id: \.self) { category in
@@ -81,7 +82,7 @@ struct COROSTrainingView: View {
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background { VitaBackdrop() }
         .navigationTitle("COROS 訓練")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: scenePhase) { _, phase in
@@ -283,12 +284,7 @@ private struct COROSPanel<Content: View>: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-        .overlay {
-            RoundedRectangle(cornerRadius: 18)
-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .modifier(VitaSurface())
     }
 }
 
@@ -337,6 +333,14 @@ struct COROSWorkoutRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showDate { COROSDateLabel(key: workout.date) }
+            if scheduled && workout.id.hasPrefix("course-") {
+                COROSCourseLink(workout: workout)
+            }
+            if !scheduled, let sport = workout.sportType, workout.id.hasPrefix("activity-") {
+                NavigationLink("查看活動數據與分圈") {
+                    COROSActivityReports(label: String(workout.id.dropFirst(9)), sport: sport)
+                }.font(.subheadline)
+            }
             Text(workout.name)
                 .font(.system(.title3, design: .rounded).weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)

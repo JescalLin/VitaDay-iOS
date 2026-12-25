@@ -1,11 +1,11 @@
 import SwiftUI
 import WidgetKit
 
-private enum WidgetAvailability {
+enum WidgetAvailability {
     case available, setupRequired, quickLinks, unavailable
 }
 
-private struct CheckInWidgetEntry: TimelineEntry {
+struct CheckInWidgetEntry: TimelineEntry {
     let date: Date
     let availability: WidgetAvailability
     var drinks: [DrinkPreset] = []
@@ -13,9 +13,39 @@ private struct CheckInWidgetEntry: TimelineEntry {
     var dailyGoal = Hydration.defaultDailyGoal
     var pending: [CheckEntry] = []
 
-    init(date: Date, plan: Plan) {
+    var health: COROSHealth.Fields = [:]
+    var race: RunningRace?
+    var challenge: Operation66?
+    var training: WorkoutArrangement?
+    var finished = false
+    var tomorrow: String?
+    var mileage: MileageSummary?
+
+    init(date: Date, plan: Plan, feature: TrainingFeature?) {
         self.date = date
         availability = .available
+        switch feature {
+        case .health:
+            health = plan.corosHealth.days[Plan.key(date)] ?? [:]
+            return
+        case .race:
+            race = plan.nextRace(on: date)
+            return
+        case .challenge:
+            challenge = plan.challenges.last
+            return
+        case .training:
+            training = plan.workoutArrangement(on: date)
+            finished = plan.workoutCheckIns[Plan.key(date)] != nil
+            if let next = Calendar.current.date(byAdding: .day, value: 1, to: date) {
+                tomorrow = plan.workoutArrangement(on: next).title
+            }
+            return
+        case .mileage:
+            mileage = MileageSummary(plan: plan, date: date)
+            return
+        case nil: break
+        }
         drinks = plan.hydration.presets
         volume = plan.hydration.total(on: date)
         dailyGoal = plan.hydration.dailyGoal
@@ -28,14 +58,21 @@ private struct CheckInWidgetEntry: TimelineEntry {
     }
 }
 
-private struct CheckInTimeline: TimelineProvider {
+struct CheckInTimeline: TimelineProvider {
+    var feature: TrainingFeature? = nil
     func placeholder(in context: Context) -> CheckInWidgetEntry {
         guard (try? PlanRepository.widget()) != nil else {
             return CheckInWidgetEntry(date: Date(), availability: .quickLinks)
         }
         var demo = Plan()
         demo.supplements = [Supplement(name: "維生素 C", dose: "1 顆")]
-        return CheckInWidgetEntry(date: Date(), plan: demo)
+        let now = Date()
+        demo.challenges = [Operation66(start: now, tasks: Operation66.defaults)]
+        demo.workouts = Array(repeating: "輕鬆跑 30 分鐘", count: 7)
+        demo.corosHealth.days[Plan.key(now)] = ["HRV Avg":"52 ms", "Test RHR":"55 bpm", "Recovery":"84 %"]
+        demo.weeklyGoalKM = 30
+        demo.races = [RunningRace(name: "城市半馬", day: Plan.key(now.addingTimeInterval(14 * 86400)), distance: .half)]
+        return CheckInWidgetEntry(date: now, plan: demo, feature: feature)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CheckInWidgetEntry) -> Void) {
@@ -57,8 +94,8 @@ private struct CheckInTimeline: TimelineProvider {
     private func entries(now: Date) -> [CheckInWidgetEntry] {
         do {
             let plan = try PlanRepository.widget().load()
-            return [CheckInWidgetEntry(date: now, plan: plan),
-                    CheckInWidgetEntry(date: midnight(after: now), plan: plan)]
+            return [CheckInWidgetEntry(date: now, plan: plan, feature: feature),
+                    CheckInWidgetEntry(date: midnight(after: now), plan: plan, feature: feature)]
         } catch PlanRepositoryError.notInitialized {
             return [CheckInWidgetEntry(date: now, availability: .setupRequired)]
         } catch PlanRepositoryError.sharedContainerUnavailable {
@@ -78,6 +115,17 @@ struct VitaDayWidgets: WidgetBundle {
     var body: some Widget {
         CheckInWidget()
         HydrationProgressWidget()
+        FitnessWidgets().body
+    }
+}
+
+private struct FitnessWidgets: WidgetBundle {
+    var body: some Widget {
+        TrainingWidget<HealthWidgetFeature>()
+        TrainingWidget<RaceWidgetFeature>()
+        TrainingWidget<ChallengeWidgetFeature>()
+        TrainingWidget<SessionWidgetFeature>()
+        TrainingWidget<MileageWidgetFeature>()
     }
 }
 
@@ -86,7 +134,7 @@ struct CheckInWidget: Widget {
         StaticConfiguration(kind: PlanRepository.widgetKind, provider: CheckInTimeline()) { entry in
             CheckInWidgetView(entry: entry)
                 .containerBackground(for: .widget) {
-                    Color(red: 0.20, green: 0.40, blue: 0.31).opacity(0.13)
+                    VitaWidgetBackground(tint: .ritualGreen)
                 }
         }
         .configurationDisplayName("飲水與用藥打卡")
@@ -101,7 +149,7 @@ private struct HydrationProgressWidget: Widget {
             HydrationWidgetView(entry: entry)
                 .widgetURL(RitualDestination.water.url)
                 .containerBackground(for: .widget) {
-                    Color.blue.opacity(0.10)
+                    VitaWidgetBackground(tint: .hydrationBlue)
                 }
         }
         .configurationDisplayName("飲水進度")
@@ -118,7 +166,7 @@ private struct HydrationWidgetView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label("今日飲水", systemImage: "drop.fill")
                 .font(.subheadline.bold())
-                .foregroundStyle(.blue)
+                .foregroundStyle(Color.hydrationBlue)
             switch entry.availability {
             case .available:
                 Text("\(entry.volume) / \(entry.dailyGoal) mL")
@@ -126,7 +174,7 @@ private struct HydrationWidgetView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 ProgressView(value: Double(min(entry.volume, entry.dailyGoal)), total: Double(entry.dailyGoal))
-                    .tint(.blue)
+                    .tint(Color.hydrationBlue)
                     .accessibilityLabel("飲水目標進度")
                 if entry.drinks.isEmpty {
                     Text("開啟 VitaDay 設定飲品").font(.caption)
@@ -179,7 +227,7 @@ private struct CheckInWidgetView: View {
     var body: some View {
         if family == .systemSmall {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: "drop.fill").font(.title2).foregroundStyle(.blue)
+                Image(systemName: "drop.fill").font(.title2).foregroundStyle(Color.hydrationBlue)
                 Text("飲水打卡").font(.headline)
                 if case .available = entry.availability {
                     Text("\(entry.volume) mL").font(.subheadline.monospacedDigit())
@@ -200,7 +248,7 @@ private struct CheckInWidgetView: View {
             HStack(alignment: .top, spacing: 10) {
                 drinks
                 Divider()
-                supplements
+                supplements.privacySensitive()
             }
             .frame(maxHeight: .infinity, alignment: .top)
         case .setupRequired:
@@ -239,7 +287,7 @@ private struct CheckInWidgetView: View {
             ForEach(entry.drinks.prefix(limit)) { preset in
                 Button(intent: LogDrinkIntent(preset: preset)) {
                     actionRow(preset.name, detail: "+\(preset.milliliters)", symbol: preset.displayIcon.symbol)
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(Color.hydrationBlue)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("記錄\(preset.name) \(preset.milliliters) 毫升")
@@ -314,5 +362,13 @@ private struct CheckInWidgetView: View {
             Link("開啟 VitaDay", destination: RitualDestination.today.url).font(.subheadline.bold())
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+struct VitaWidgetBackground: View {
+    let tint: Color
+    var body: some View {
+        LinearGradient(colors: [tint.opacity(0.12), Color.clear], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .background(Color.vitaSurface)
     }
 }

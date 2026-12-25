@@ -142,7 +142,7 @@ enum COROSClient {
         let (server, initialResponse) = try await json(mcp, body: [
             "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": [
                 "protocolVersion": "2025-06-18", "capabilities": [String: String](),
-                "clientInfo": ["name": "VitaDay", "version": "1.0.0"]
+                "clientInfo": ["name": "VitaDay", "version": (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.17"]
             ]
         ], headers: headers)
         guard let info = server["result"] as? [String: Any] else { throw Failure.invalidReply }
@@ -310,7 +310,7 @@ enum COROSClient {
         ], headers: connection.headers)
         guard let result = reply["result"] as? [String: Any], result["isError"] as? Bool != true,
               let content = result["content"] as? [[String: Any]] else { throw Failure.invalidReply }
-        let text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        let text = content.compactMap { $0["text"] as? String }.map(COROSHealth.unwrapped).joined(separator: "\n")
         guard !text.isEmpty else { throw Failure.invalidReply }
         return text
     }
@@ -416,5 +416,56 @@ enum COROSClient {
         } else if status != errSecSuccess {
             throw Failure.keychain
         }
+    }
+}
+
+extension COROSClient {
+    static func health(using connection: Connection, initial: Bool) async throws -> (COROSHealth, [String]) {
+        let now = Date()
+        let days = initial ? 30 : 7
+        var result = COROSHealth()
+        var missing: [String] = []
+        for source in COROSHealth.Source.allCases {
+            try Task.checkCancellation()
+            let name: String
+            let args: [String: Any]
+            switch source {
+            case .hrv: name = "querySleepHrv"; args = ["days": 7]
+            case .daily: name = "queryDailyHealthData"; args = ["metrics": "all", "days": days]
+            case .weight: name = "queryDailyHealthData"; args = ["metrics": "weight", "days": 366]
+            case .load: name = "queryEvoLab"; args = ["section": "trainingLoad", "days": days]
+            case .history: name = "queryEvoLab"; args = ["section": "recovery", "days": days]
+            case .fitness: name = "queryEvoLab"; args = ["section": "overview"]
+            case .recovery: name = "queryEvoLab"; args = ["section": "recovery"]
+            }
+            if let batch = try await fetch(name, using: connection, arguments: args, parse: { text -> COROSHealth in
+                guard let parsed = COROSHealth.parse(text, source: source, now: now) else { throw Failure.invalidReply }
+                return parsed
+            }) {
+                result.merge(batch)
+            } else { missing.append(source.rawValue) }
+        }
+        if initial {
+            for offset in [7, 14, 21, 28] {
+                try Task.checkCancellation()
+                let calendar = Calendar(identifier: .gregorian)
+                guard let end = calendar.date(byAdding: .day, value: -offset, to: now),
+                      let start = calendar.date(byAdding: .day, value: -min(6, 29 - offset), to: end) else { continue }
+                let args = ["startDate": apiDate(Plan.key(start)), "endDate": apiDate(Plan.key(end))]
+                if var batch = try await fetch("querySleepHrv", using: connection, arguments: args, parse: { text -> COROSHealth in
+                    guard let parsed = COROSHealth.parse(text, source: .hrv, now: now) else { throw Failure.invalidReply }
+                    return parsed
+                }) {
+                    batch.updated = [:]
+                    result.merge(batch)
+                } else if !missing.contains("歷史 HRV") { missing.append("歷史 HRV") }
+            }
+        }
+        return (result, missing)
+    }
+
+    static func report(_ query: COROSReport) async throws -> String {
+        let connection = try await openConnection()
+        return try await call(query.method, using: connection, arguments: query.arguments)
     }
 }

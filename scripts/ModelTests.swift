@@ -20,6 +20,7 @@ import Foundation
         precondition(decoded.isValid && decoded.record(monday).entries.first{$0.id == s.id}?.state == "taken")
         try testHydrationAndLegacyBackup(p, monday: monday, saturday: saturday)
         try testHealthWaterShortcuts(start: monday)
+        testDirectWater(start: monday)
         try testCustomCategoryRemoval(today: monday)
         testReminders()
         testWidgetMedication(monday: monday)
@@ -28,6 +29,12 @@ import Foundation
         try testWorkoutCheckInsAndHistory(today: monday)
         try testHealthReports()
         try testInBodyReports()
+        try testOperation66()
+        try testRaceCountdown()
+        try testTrainingWidgets()
+        try testCOROSHealth()
+        try testInterfaceReview()
+        try testRepository()
         testRunningMileageAndHistoryRanges(today: monday)
         try testAutomaticBackups(start: monday)
         print("Model tests passed")
@@ -134,6 +141,27 @@ import Foundation
         precondition(plan.reminderRequests.count == 5)
         plan.reminders.bedtime.hour = 24
         precondition(!plan.isValid)
+    }
+
+    private static func testDirectWater(start: Date) {
+        var water = Hydration()
+        let cup = water.presets[0].id
+        precondition(water.log(presetID: cup, on: start.addingTimeInterval(-1)))
+        precondition(water.log(presetID: cup, on: start))
+        precondition(water.log(presetID: cup, on: start))
+        let first = water.directWaterBatch(since: start, exported: [])
+        precondition(first.count == 2 && first[0].id != first[1].id)
+        let day = Plan.key(start)
+        precondition(water.confirmHealthWater(id: HealthWaterRecord(day: day, entry: first[0]).id))
+        let remaining = water.directWaterBatch(since: start, exported: [])
+        precondition(remaining.count == 1 && remaining[0].id == first[1].id)
+        let sent: Set<String> = [first[1].id.uuidString]
+        precondition(water.directWaterBatch(since: start, exported: sent).isEmpty)
+        for _ in 0..<201 { precondition(water.log(presetID: cup, on: start)) }
+        let batch = water.directWaterBatch(since: start, exported: sent)
+        precondition(batch.count == 200)
+        let marked = sent.union(batch.map { $0.id.uuidString })
+        precondition(water.directWaterBatch(since: start, exported: marked).count == 1)
     }
 
     private static func testHealthWaterShortcuts(start: Date) throws {
@@ -340,10 +368,10 @@ import Foundation
             COROSSleep(date: "2026-11-27", score: 80),
             COROSSleep(date: "2026-11-26", score: 70)
         ]
-        precondition(training.sleepForTodayPage(on: today, today: today)?.date == "2026-11-30")
-        precondition(training.sleepForTodayPage(on: historicalDate, today: today)?.date == "2026-11-26")
-        training.sleep.removeLast()
-        precondition(training.sleepForTodayPage(on: historicalDate, today: today) == nil)
+        precondition(training.sleepForTodayPage(on: today)?.date == "2026-11-30")
+        precondition(training.sleepForTodayPage(on: historicalDate)?.date == "2026-11-27")
+        training.sleep.removeAll { $0.date == "2026-11-27" }
+        precondition(training.sleepForTodayPage(on: historicalDate) == nil)
 
         precondition(COROSTraining.previousSleepRange(before: "2026-11-01") == "2026-08-03"..."2026-10-31")
         precondition(COROSTraining.previousSleepRange(before: "2018-02-01") == "2018-01-01"..."2018-01-31")
@@ -602,5 +630,247 @@ import Foundation
         precondition(split?.older == "2024-02-28"..."2024-02-29")
         precondition(split?.newer == "2024-03-01"..."2024-03-01")
         precondition(COROSTraining.splitDateRange("2024-02-29"..."2024-02-29") == nil)
+    }
+}
+
+extension ModelTests {
+    static func testOperation66() throws {
+        let start = Plan.date(forKey: "2026-03-01")!
+        var round = Operation66(start: start, tasks: ["  閱讀 ", "寫作"])
+        let end = Plan.date(forKey: "2026-05-05")!
+        precondition(round.isValid && round.tasks.first == "閱讀")
+        precondition(round.day(on: start) == 1 && round.day(on: end) == 66)
+        precondition(round.date(for: 66) == end)
+        precondition(!Operation66(start: start, tasks: ["A", " A "]).isValid)
+        precondition(!Operation66(start: start, tasks: [" "]).isValid)
+        round.toggle(0, day: 0, now: start)
+        round.toggle(0, day: 2, now: start)
+        round.toggle(2, day: 1, now: start)
+        round.toggle(0, day: 67, now: round.date(for: 67)!)
+        precondition(round.checks.isEmpty)
+        round.toggle(0, day: 1, now: start)
+        precondition(!round.complete(1))
+        round.toggle(0, day: 1, now: start)
+        precondition(round.checks.isEmpty)
+        for day in 1...66 where day != 3 {
+            for index in round.tasks.indices { round.toggle(index, day: day, now: end) }
+        }
+        precondition(round.stats(through: 3).streak == 2)
+        precondition(round.stats(through: 4).streak == 1)
+        precondition(round.stats(through: 66) == (65, 63, 63))
+        for index in round.tasks.indices { round.toggle(index, day: 3, now: end) }
+        precondition(round.stats(through: 67) == (66, 66, 66))
+        var plan = Plan.template
+        plan.challenges = [round, Operation66(start: end, tasks: Operation66.defaults)]
+        let data = try JSONEncoder().encode(plan)
+        let copy = try JSONDecoder().decode(Plan.self, from: data)
+        precondition(copy.isValid && copy.challenges.first?.checks == round.checks)
+        precondition(copy.challenges.last?.checks.isEmpty == true)
+        var old = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        old.removeValue(forKey: "challenges")
+        let legacy = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: old))
+        precondition(legacy.isValid && legacy.challenges.isEmpty)
+    }
+}
+
+extension ModelTests {
+    static func testRaceCountdown() throws {
+        var plan = Plan()
+        let legacy = try JSONEncoder().encode(plan)
+        var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
+        json.removeValue(forKey: "races")
+        plan = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: json))
+        let today = Plan.date(forKey: "2027-03-07")!
+        precondition(plan.nextRace(on: today) == nil)
+        var half = RunningRace(name: "國道馬", day: "2027-03-07", distance: .half)
+        let full = RunningRace(name: "春季馬", day: "2027-03-15", distance: .marathon)
+        plan.saveRace(full)
+        plan.saveRace(half)
+        precondition(plan.nextRace(on: today) == half && half.countdown(from: today) == "今天開跑")
+        precondition(half.countdown(from: today.addingTimeInterval(-1)) == "倒數 1 天")
+        precondition(full.daysLeft(from: today) == 8)
+        precondition(plan.nextRace(on: Plan.date(forKey: "2027-03-08")!) == full)
+        precondition(plan.nextRace(on: Plan.date(forKey: "2027-03-16")!) == nil)
+        half.day = "2028-03-01"
+        plan.saveRace(half)
+        precondition(plan.races.count == 2 && plan.nextRace(on: today) == full)
+        precondition(half.daysLeft(from: Plan.date(forKey: "2028-02-28")!) == 2)
+        plan.challenges = [Operation66(start: today, tasks: ["閱讀"])]
+        let copy = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(plan))
+        precondition(copy.isValid && copy.races == plan.races && copy.challenges.count == 1)
+        plan.races.append(half)
+        precondition(!plan.isValid)
+        precondition(!RunningRace(name: " ", day: full.day, distance: .five).isValid)
+        precondition(!RunningRace(name: "測試", day: "2027-02-29", distance: .ten).isValid)
+    }
+}
+
+extension ModelTests {
+    static func testTrainingWidgets() throws {
+        let now = Plan.date(forKey: "2027-03-01")!
+        let key = Plan.key(now)
+        var p = Plan.template
+        let round = Operation66(start: now, tasks: ["閱讀", "跑步"])
+        p.challenges = [round]
+        p.finishTask(round: UUID(), index: 0, key: key, now: now)
+        p.finishTask(round: round.id, index: 0, key: "2027-02-28", now: now)
+        precondition(p.challenges[0].checks.isEmpty)
+        for _ in 0..<2 { p.finishTask(round: round.id, index: 1, key: key, now: now) }
+        precondition(p.challenges[0].checks[1] == [1])
+        p.finishTraining(key: key, title: "舊課表", now: now)
+        p.finishTraining(key: "2027-02-28", title: "健身", now: now)
+        precondition(p.workoutCheckIns.isEmpty)
+        for _ in 0..<2 { p.finishTraining(key: key, title: "健身", now: now) }
+        precondition(p.workoutCheckIns.count == 1 && p.workoutCheckIns[key]?.title == "健身")
+        p.weeklyGoalKM = 20
+        p.corosTraining.completed = [
+            COROSWorkout(id: "a", date: "2027-02-28", name: "跑步", distanceKM: 9),
+            COROSWorkout(id: "b", date: key, name: "跑步", distanceKM: 8.5),
+            COROSWorkout(id: "c", date: key, name: "單車", distanceKM: 15)
+        ]
+        let summary = MileageSummary(plan: p, date: now)
+        precondition(summary.week == 8.5 && summary.month == 8.5 && summary.goalText == "還差 11.5 km")
+        var race = RunningRace(name: "國道馬", day: "2027-03-07", distance: .half)
+        precondition(race.targetPace == nil && race.splits.isEmpty)
+        race.goalMinutes = 120
+        race.packed = [RunningRace.gear[0]]
+        precondition(race.targetPace == "5:41 /km" && race.splits.count == 5)
+        precondition(race.splits.first?.time == "0:28:26" && race.splits.last?.time == "2:00:00")
+        p.saveRace(race)
+        let copy = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(p))
+        precondition(copy.isValid && copy.races == p.races && copy.weeklyGoalKM == 20)
+        race.distance = .other
+        precondition(race.targetPace == nil && race.splits.isEmpty)
+        race.goalMinutes = 0
+        precondition(!race.isValid)
+        p.weeklyGoalKM = -1
+        precondition(!p.isValid)
+        for route in [RitualDestination.challenge, .mileage, .races, .today, .water] {
+            precondition(RitualDestination(url: route.url) == route)
+        }
+    }
+}
+
+extension ModelTests {
+    static func testCOROSHealth() throws {
+        let day = "2026-03-08"
+        let now = Plan.date(forKey: day)!
+        let hrv = """
+        Sleep HRV — 2026-03-07 to 2026-03-08
+        HRV Assessment — Last 2 days
+        2026-03-08:
+          HRV Avg: 52 ms — Normal
+          Normal Range: 45 - 65 ms
+          Baseline: 55 ms
+        2026-03-07:
+          No data
+        Sleep HRV Time Series — Last 2 days
+        2026-03-07:
+          timestamp=123, hrv=19 ms
+        """
+        var health = COROSHealth.parse(hrv, source: .hrv, now: now)!
+        precondition(health.days.count == 1 && health.days[day]?["HRV Avg"] == "52 ms")
+        precondition(health.days[day]?["Baseline"] == "55 ms" && health.days[day]?["Evaluation"] == "Normal")
+        let daily = """
+        Daily Health Data — Last 1 days | Resting HR (current): 51 bpm | HRV Baseline: 37 ms
+        --- 20260308 ---
+        Steps: 12,345 | Calories: 400 kcal | Exercise: 1h 5min
+        Heart Rate: Avg 78 bpm | Min 45 bpm | Max 153 bpm
+        Average Stress: No data
+        Test RHR: 53 bpm
+        Sleep HR: Avg 49 bpm | Min 43 bpm | Max 64 bpm
+        """
+        health.merge(COROSHealth.parse(daily, source: .daily, now: now)!)
+        precondition(health.current["HRV Baseline"] == "37 ms" && health.days[day]?["Average Stress"] == nil)
+        precondition(health.days[day]?["HR Min"] == "45 bpm" && health.days[day]?["Sleep HR Avg"] == "49 bpm")
+        precondition(COROSHealth.number(health.days[day]?["Steps"]) == 12345)
+        health.merge(COROSHealth.parse("2026-03-08\nShort-Term Load: 30\nLoad Ratio: 1.2", source: .load, now: now)!)
+        health.merge(COROSHealth.parse("2026-03-08: 83 %", source: .history, now: now)!)
+        health.merge(COROSHealth.parse("2026-03-08: 60.5", source: .weight, now: now)!)
+        health.merge(COROSHealth.parse("Recovery: 87%", source: .recovery, now: now)!)
+        health.merge(COROSHealth.parse("Threshold Pace: 5:20 /km", source: .fitness, now: now)!)
+        precondition(health.days[day]?["Recovery"] == "83 %" && health.current["Recovery"] == "87%")
+        precondition(health.days[day]?["Weight"] == "60.5 kg" && health.current["Threshold Pace"] == "5:20 /km")
+        precondition(health.days[day]?["Load Ratio"] == "1.2")
+        precondition(COROSHealth.parse("unknown", source: .hrv, now: now) == nil)
+        var plan = Plan()
+        plan.corosHealth = health
+        let data = try JSONEncoder().encode(plan)
+        let restored = try JSONDecoder().decode(Plan.self, from: data)
+        precondition(restored.isValid && restored.corosHealth.days == health.days)
+        var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        legacy.removeValue(forKey: "corosHealth")
+        let old = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: legacy))
+        precondition(old.isValid && old.corosHealth.days.isEmpty)
+        precondition(RitualDestination(url: RitualDestination.health.url) == .health)
+    }
+}
+
+extension ModelTests {
+    static func testInterfaceReview() throws {
+        for key in ["2000-02-29","2028-02-29","2027-02-28","2026-04-30","2026-12-31"] {
+            precondition(Plan.isDateKey(key))
+        }
+        for key in ["1900-02-29","2100-02-29","2026-00-10","2026-01-00","2026-04-31","2026-13-01",
+                    "2026-02-29","0000-01-01","2026/01/01","2026-1-02","2026-01-02 ","２０２６-01-01"] {
+            precondition(!Plan.isDateKey(key))
+        }
+        var plan = Plan()
+        plan.records["oops"] = DailyRecord(date: "oops", workout: "休息", entries: [])
+        precondition(!plan.isValid)
+        let now = Plan.date(forKey: "2026-11-01")!
+        let sample = "HRV Assessment — Last 1 day\r\n2026-11-01:\r\n  HRV Avg: 49 ms — Normal\r\n  Baseline: 44 ms"
+        let wrapped = String(decoding: try JSONEncoder().encode(sample), as: UTF8.self)
+        let parsed = COROSHealth.parse(wrapped, source: .hrv, now: now)
+        precondition(parsed?.days["2026-11-01"]?["HRV Avg"] == "49 ms")
+        precondition(COROSHealth.unwrapped(sample) == sample)
+        precondition(COROSHealth.parse("Error: Timeout", source: .fitness, now: now) == nil)
+        let f = COROSHealth.parse("VO2max: 50\nThreshold Pace: 5:01 /km", source: .fitness, now: now)!
+        var metrics = f
+        metrics.merge(COROSHealth.parse("Recovery: 81%", source: .recovery, now: now)!)
+        metrics.merge(COROSHealth.parse("VO2max: 51", source: .fitness, now: now)!)
+        precondition(metrics.current["VO2max"] == "51" && metrics.current["Threshold Pace"] == nil)
+        precondition(metrics.current["Recovery"] == "81%")
+    }
+}
+
+extension ModelTests {
+    static func testRepository() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = PlanRepository(directory: root)
+        let widget = PlanRepository(directory: root)
+        let initial = try app.openForApp()
+        let water = initial.hydration.presets[0]
+        let today = Plan.date(forKey: "2026-12-25")!
+        try app.update { $0.challenges = [Operation66(start: today, tasks: ["閱讀"])] }
+        let saved = try widget.load()
+        let round = saved.challenges[0].id
+        DispatchQueue.concurrentPerform(iterations: 12) { index in
+            do {
+                try (index % 2 == 0 ? app : widget).update { plan in
+                    plan.hydration.log(presetID: water.id, on: today)
+                    plan.finishTask(round: round, index: 0, key: Plan.key(today), now: today)
+                }
+            } catch { preconditionFailure("Concurrent save failed \(error)") }
+        }
+        let stored = try app.load()
+        precondition(stored.hydration.total(on: today) == water.milliliters * 12)
+        precondition(stored.challenges[0].complete(1))
+        do {
+            try app.update { $0.weeklyGoalKM = -1 }
+            preconditionFailure("Invalid data was saved")
+        } catch PlanRepositoryError.invalidPlan {}
+        _ = try app.replace(with: initial)
+        let snapshot = try app.backupSnapshots().first { $0.day == nil }!
+        let recovered = try PlanRepository.decode(app.backupData(for: snapshot))
+        precondition(recovered.hydration.entries(on: today).count == 12)
+        let live = try widget.load()
+        precondition(live.challenges.isEmpty && live.hydration.entries(on: today).isEmpty)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("plan.json"))
+        do {
+            _ = try app.openForApp()
+            preconditionFailure("Missing file should not silently reset existing data")
+        } catch PlanRepositoryError.recoveryRequired {}
     }
 }

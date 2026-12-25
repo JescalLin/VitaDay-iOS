@@ -62,6 +62,7 @@ struct BodyMeasurementsView: View {
                 }
             }
         }
+        .vitaPage()
         .navigationTitle("身高與體重")
         .sheet(item: $editing) { record in
             EditBodyMeasurement(record: record)
@@ -101,6 +102,7 @@ private struct EditBodyMeasurement: View {
                     Text("可只填身高或體重。")
                 }
             }
+            .vitaPage()
             .navigationTitle("測量紀錄")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }

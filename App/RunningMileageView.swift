@@ -129,3 +129,44 @@ struct RunningMileageView: View {
         "\(distance.formatted(.number.precision(.fractionLength(0...2))))K"
     }
 }
+
+struct MileageGoalView: View {
+    @EnvironmentObject private var store: Store
+    @State private var goal = ""
+
+    var body: some View {
+        let summary = MileageSummary(plan: store.plan, date: Date())
+        let value = Int(goal)
+        Form {
+            Section {
+                VitaSummary(title: "本週跑量", figure: String(format: "%.2f km", summary.week),
+                            footnote: summary.target == nil ? "尚未設定每週目標" : summary.goalText,
+                            symbol: "figure.run", fraction: summary.target.map { summary.week / Double($0) })
+            }
+            Section("COROS 已同步跑量") {
+                LabeledContent("本月", value: String(format: "%.2f km", summary.month))
+                if let target = summary.target {
+                    ProgressView(value: min(summary.week, Double(target)), total: Double(target))
+                    LabeledContent("每週 \(target) km", value: summary.goalText)
+                }
+            }
+            Section {
+                TextField("每週公里數", text: $goal).keyboardType(.numberPad)
+                Button("儲存目標") {
+                    store.update { $0.weeklyGoalKM = value }
+                }.disabled(!(1...1000).contains(value ?? 0) || value == summary.target)
+                if summary.target != nil {
+                    Button("取消目標") {
+                        if store.update(reloadWidgets: true, { $0.weeklyGoalKM = nil }) { goal = "" }
+                    }
+                }
+            } footer: {
+                Text("每週一歸零。只計算 COROS 已同步的跑步距離，手動打卡不會增加跑量。")
+            }
+            RunningMileageView(activities: store.plan.corosTraining.completed)
+        }
+        .vitaPage()
+        .navigationTitle("跑量與每週目標")
+        .onAppear { goal = store.plan.weeklyGoalKM.map { String($0) } ?? "" }
+    }
+}

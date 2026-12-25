@@ -8,6 +8,8 @@ if [[ "$IDENTITY" == - ]]; then
     SPEC=project.yml
     if [[ "${VITADAY_INTERACTIVE_WIDGET:-true}" == true ]]; then
         SPEC=project-widget.yml
+        # The IPA is re-signed on device. Request HealthKit even without a CI identity.
+        if [[ "${VITADAY_HEALTHKIT:-true}" == true ]]; then SPEC=project-signed.yml; fi
     fi
     OUT="$PWD/dist/VitaDay.ipa"
 else
@@ -29,6 +31,20 @@ mkdir -p "$TMP/Payload"
 STAGED_APP="$TMP/Payload/DailyRitual.app"
 STAGED_WIDGET="$STAGED_APP/PlugIns/DailyRitualWidget.appex"
 ditto "$APP" "$STAGED_APP"
+
+# The signed Shortcut is specific to the post-install bundle ID. Keep it
+# out of the public sources, and install it before sealing the .app.
+WATER_FILE="$STAGED_APP/VitaDay水分同步.shortcut"
+if [[ -n "${VITADAY_WATER_RESOURCE:-}" ]]; then
+    OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
+    "$OPENSSL" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 \
+        -pass env:VITADAY_WATER_RESOURCE -in scripts/WaterShortcut.enc -out "$WATER_FILE"
+    unset VITADAY_WATER_RESOURCE
+    [[ "$(shasum -a 256 "$WATER_FILE" | cut -d' ' -f1)" == "e093785be083b063e2e561dbdbe13adee2edb3291f78bcbc669a4d3c30d7a1d2" ]] || exit 1
+elif [[ "${VITADAY_REQUIRE_WATER_SHORTCUT:-false}" == true ]]; then
+    echo "The signed water shortcut is required for this build."
+    exit 1
+fi
 
 APP_ID=$(plutil -extract CFBundleIdentifier raw -o - "$STAGED_APP/Info.plist")
 WIDGET_ID=$(plutil -extract CFBundleIdentifier raw -o - "$STAGED_WIDGET/Info.plist")
@@ -75,8 +91,12 @@ else
     [[ "$GROUP" == group.* && "$GROUP" == "$WIDGET_GROUP" ]] || { echo 'App Group configuration mismatch'; exit 1; }
     sign_with_entitlements "$STAGED_WIDGET" Widget/DailyRitualWidget.entitlements "${VITADAY_WIDGET_PROFILE:-}"
     sign_with_entitlements "$STAGED_APP" App/DailyRitual.entitlements "${VITADAY_APP_PROFILE:-}"
-    if [[ "$IDENTITY" != - ]]; then
+    if [[ "$SPEC" == project-signed.yml ]]; then
         [[ $(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.healthkit' "$TMP/ExtractedEntitlements.plist") == true ]]
+        for key in NSHealthUpdateUsageDescription NSHealthShareUsageDescription; do
+            [[ -n "$(plutil -extract "$key" raw -o - "$STAGED_APP/Info.plist")" ]] || exit 1
+        done
+        echo "Verified HealthKit entitlement and privacy descriptions before re-signing."
     fi
 fi
 codesign --verify --deep --strict "$STAGED_APP"

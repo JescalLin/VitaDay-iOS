@@ -61,6 +61,7 @@ struct InBodyReportsView: View {
                 }
             }
         }
+        .vitaPage()
         .navigationTitle("InBody")
         .sheet(isPresented: $addingItem) {
             EditHealthReportItem(reportsKey: \Plan.inBodyReports, category: InBodyReports.standardCategories[0])

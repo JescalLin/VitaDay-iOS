@@ -44,6 +44,7 @@ struct AutomaticBackupsView: View {
                 Text("最近 \(PlanBackups.dailyLimit) 個有資料更新的日期，每天保留最新一份。也會保留上次取代資料前的備份。備份存在這台裝置，可匯出到「檔案」。")
             }
         }
+        .vitaPage()
         .navigationTitle("自動 JSON 備份")
         .task(id: scenePhase) { if scenePhase == .active { reload() } }
         .refreshable { await MainActor.run { reload() } }

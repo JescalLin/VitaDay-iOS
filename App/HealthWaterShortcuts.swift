@@ -1,6 +1,14 @@
-#if !VITADAY_HEALTHKIT
 import AppIntents
 import Foundation
+
+func shortcutWaterRecords(_ hydration: Hydration) -> [HealthWaterRecord] {
+    let defaults = UserDefaults.standard
+#if VITADAY_HEALTHKIT
+    guard !defaults.bool(forKey: "healthWater.enabled") else { return [] }
+#endif
+    let directIDs = Set(defaults.stringArray(forKey: "healthWater.exported") ?? [])
+    return hydration.pendingHealthWater.filter { !directIDs.contains($0.entry.id.uuidString) }
+}
 
 struct ShortcutWaterRecord: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "VitaDay 飲水紀錄"
@@ -25,9 +33,9 @@ struct ShortcutWaterRecord: AppEntity {
 struct ShortcutWaterQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [ShortcutWaterRecord] {
         let hydration = try PlanRepository.app().openForApp().hydration
-        guard let start = hydration.healthShortcutSince else { return [] }
+        let records = Dictionary(uniqueKeysWithValues: shortcutWaterRecords(hydration).map { ($0.id, $0) })
         return identifiers.compactMap { id in
-            guard let record = hydration.healthWaterRecord(id: id), record.entry.time >= start else { return nil }
+            guard let record = records[id] else { return nil }
             return ShortcutWaterRecord(record: record)
         }
     }
@@ -40,7 +48,7 @@ struct PendingHealthWaterIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<[ShortcutWaterRecord]> {
         let hydration = try PlanRepository.app().openForApp().hydration
-        return .result(value: hydration.pendingHealthWater.map(ShortcutWaterRecord.init(record:)))
+        return .result(value: shortcutWaterRecords(hydration).map(ShortcutWaterRecord.init(record:)))
     }
 }
 
@@ -70,4 +78,3 @@ private enum ShortcutWaterError: LocalizedError {
 
     var errorDescription: String? { "找不到這筆可供捷徑同步的 VitaDay 飲水紀錄。" }
 }
-#endif
