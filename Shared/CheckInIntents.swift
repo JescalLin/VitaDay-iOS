@@ -51,3 +51,48 @@ struct TakeSupplementIntent: AppIntent {
         return .result()
     }
 }
+
+struct FinishHabitIntent: AppIntent {
+    static let title: LocalizedStringResource = "完成自律任務"
+    static let isDiscoverable = false
+    @Parameter(title: "挑戰") var roundID: String
+    @Parameter(title: "任務") var index: Int
+    @Parameter(title: "日期") var dateKey: String
+
+    init() {}
+    init(round: UUID, task: Int, date: Date) {
+        roundID = round.uuidString
+        index = task
+        dateKey = Plan.key(date)
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let id = UUID(uuidString: roundID) else { return .result() }
+        try PlanRepository.widget().update {
+            $0.finishTask(round: id, index: index, key: dateKey, now: Date())
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.challengeKind)
+        return .result()
+    }
+}
+
+struct FinishTrainingIntent: AppIntent {
+    static let title: LocalizedStringResource = "完成今日運動"
+    static let isDiscoverable = false
+    @Parameter(title: "課表") var workout: String
+    @Parameter(title: "日期") var dateKey: String
+
+    init() {}
+    init(workout: String, date: Date) {
+        self.workout = workout
+        dateKey = Plan.key(date)
+    }
+
+    func perform() async throws -> some IntentResult {
+        try PlanRepository.widget().update {
+            $0.finishTraining(key: dateKey, title: workout, now: Date())
+        }
+        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.trainingKind)
+        return .result()
+    }
+}

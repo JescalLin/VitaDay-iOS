@@ -1,6 +1,12 @@
-import Darwin
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+#if canImport(OSLog)
 import OSLog
+#endif
 
 enum PlanRepositoryError: LocalizedError {
     case sharedContainerUnavailable
@@ -21,15 +27,27 @@ enum PlanRepositoryError: LocalizedError {
 }
 
 struct PlanRepository {
+    static let healthKind = "VitaDayCOROSHealth"
+    static let raceKind = "VitaDayRace"
+    static let trainingKind = "VitaDayTraining"
+    static let challengeKind = "VitaDayChallenge"
+    static let mileageKind = "VitaDayMileage"
     static let widgetKind = "DailyRitualCheckIn"
     static let hydrationWidgetKind = "VitaDayHydration"
     private static let storagePath = "DailyRitual/Local"
+    #if canImport(OSLog)
     private static let logger = Logger(subsystem: "com.dailyritual.personal", category: "PlanBackups")
+    #endif
     private let directory: URL
     private var legacyFile: URL? = nil
     private var file: URL { directory.appendingPathComponent("plan.json") }
     private var backups: PlanBackups { PlanBackups(directory: directory.appendingPathComponent("Backups", isDirectory: true)) }
 
+    init(directory: URL) {
+        self.directory = directory
+    }
+
+    #if os(iOS)
     static func app() throws -> Self {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
@@ -72,14 +90,20 @@ struct PlanRepository {
         value.utf8.count == 10 && value.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) }
     }
 
+    #endif
+
     func openForApp() throws -> Plan {
         let manager = FileManager.default
+        #if os(iOS)
         var folder = directory
         try manager.createDirectory(at: folder, withIntermediateDirectories: true,
                                     attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
         var properties = URLResourceValues()
         properties.isExcludedFromBackup = true
         try folder.setResourceValues(properties)
+        #else
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        #endif
 
         return try withLock {
             if let data = try readData(file) {
@@ -153,7 +177,11 @@ struct PlanRepository {
     }
 
     private func commit(_ data: Data) throws {
+        #if os(iOS)
         try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: file, options: .atomic)
+        #endif
         recordBackup(data)
     }
 
@@ -162,7 +190,9 @@ struct PlanRepository {
             try backups.record(data)
         } catch {
             // The live plan was saved successfully. Retry the backup on the next save or app launch.
+            #if canImport(OSLog)
             Self.logger.error("Could not save the JSON backup: \(error.localizedDescription, privacy: .private)")
+            #endif
         }
     }
 
