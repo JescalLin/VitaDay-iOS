@@ -8,6 +8,10 @@ workflows:
       vars:
         VITADAY_INTERACTIVE_WIDGET: 'true'
     scripts:
+      - name: Apply reviewed VitaDay v15 changes
+        script: |
+          git apply --check .github/workflows/v15.patch
+          git apply .github/workflows/v15.patch
       - name: Install XcodeGen
         script: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
