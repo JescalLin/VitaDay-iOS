@@ -18,13 +18,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Apply reviewed VitaDay v15 changes
+        run: git apply .github/workflows/v15.patch
       - name: Install project generator
         run: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-      - name: Test data model
+      - name: Check Swift sources, storage and signing profiles
         run: |
-          swiftc App/Models.swift Shared/HealthReports.swift Shared/InBodyReports.swift Shared/WellnessRecords.swift Shared/PlanBackups.swift App/COROSResponses.swift scripts/ModelTests.swift -o /tmp/ritual-tests
-          /tmp/ritual-tests
+          bash scripts/check.sh
       - name: Build signed device IPA
         id: signed_ipa
         if: ${{ inputs.sign_ipa }}

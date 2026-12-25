@@ -1,0 +1,3301 @@
+diff --git a/App/AutomaticBackupsView.swift b/App/AutomaticBackupsView.swift
+index f494c3b..abdd729 100644
+--- a/App/AutomaticBackupsView.swift
++++ b/App/AutomaticBackupsView.swift
+@@ -44,6 +44,7 @@ struct AutomaticBackupsView: View {
+                 Text("最近 \(PlanBackups.dailyLimit) 個有資料更新的日期，每天保留最新一份。也會保留上次取代資料前的備份。備份存在這台裝置，可匯出到「檔案」。")
+             }
+         }
++        .vitaPage()
+         .navigationTitle("自動 JSON 備份")
+         .task(id: scenePhase) { if scenePhase == .active { reload() } }
+         .refreshable { await MainActor.run { reload() } }
+diff --git a/App/BodyMeasurementViews.swift b/App/BodyMeasurementViews.swift
+index 7199ac6..11b37e2 100644
+--- a/App/BodyMeasurementViews.swift
++++ b/App/BodyMeasurementViews.swift
+@@ -62,6 +62,7 @@ struct BodyMeasurementsView: View {
+                 }
+             }
+         }
++        .vitaPage()
+         .navigationTitle("身高與體重")
+         .sheet(item: $editing) { record in
+             EditBodyMeasurement(record: record)
+@@ -101,6 +102,7 @@ private struct EditBodyMeasurement: View {
+                     Text("可只填身高或體重。")
+                 }
+             }
++            .vitaPage()
+             .navigationTitle("測量紀錄")
+             .toolbar {
+                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+diff --git a/App/COROSClient.swift b/App/COROSClient.swift
+index 12d0265..f645ca7 100644
+--- a/App/COROSClient.swift
++++ b/App/COROSClient.swift
+@@ -310,7 +310,7 @@ enum COROSClient {
+         ], headers: connection.headers)
+         guard let result = reply["result"] as? [String: Any], result["isError"] as? Bool != true,
+               let content = result["content"] as? [[String: Any]] else { throw Failure.invalidReply }
+-        let text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
++        let text = content.compactMap { $0["text"] as? String }.map(COROSHealth.unwrapped).joined(separator: "\n")
+         guard !text.isEmpty else { throw Failure.invalidReply }
+         return text
+     }
+@@ -418,3 +418,54 @@ enum COROSClient {
+         }
+     }
+ }
++
++extension COROSClient {
++    static func health(using connection: Connection, initial: Bool) async throws -> (COROSHealth, [String]) {
++        let now = Date()
++        let days = initial ? 30 : 7
++        var result = COROSHealth()
++        var missing: [String] = []
++        for source in COROSHealth.Source.allCases {
++            try Task.checkCancellation()
++            let name: String
++            let args: [String: Any]
++            switch source {
++            case .hrv: name = "querySleepHrv"; args = ["days": 7]
++            case .daily: name = "queryDailyHealthData"; args = ["metrics": "all", "days": days]
++            case .weight: name = "queryDailyHealthData"; args = ["metrics": "weight", "days": 366]
++            case .load: name = "queryEvoLab"; args = ["section": "trainingLoad", "days": days]
++            case .history: name = "queryEvoLab"; args = ["section": "recovery", "days": days]
++            case .fitness: name = "queryEvoLab"; args = ["section": "overview"]
++            case .recovery: name = "queryEvoLab"; args = ["section": "recovery"]
++            }
++            if let batch = try await fetch(name, using: connection, arguments: args, parse: { text -> COROSHealth in
++                guard let parsed = COROSHealth.parse(text, source: source, now: now) else { throw Failure.invalidReply }
++                return parsed
++            }) {
++                result.merge(batch)
++            } else { missing.append(source.rawValue) }
++        }
++        if initial {
++            for offset in [7, 14, 21, 28] {
++                try Task.checkCancellation()
++                let calendar = Calendar(identifier: .gregorian)
++                guard let end = calendar.date(byAdding: .day, value: -offset, to: now),
++                      let start = calendar.date(byAdding: .day, value: -min(6, 29 - offset), to: end) else { continue }
++                let args = ["startDate": apiDate(Plan.key(start)), "endDate": apiDate(Plan.key(end))]
++                if var batch = try await fetch("querySleepHrv", using: connection, arguments: args, parse: { text -> COROSHealth in
++                    guard let parsed = COROSHealth.parse(text, source: .hrv, now: now) else { throw Failure.invalidReply }
++                    return parsed
++                }) {
++                    batch.updated = [:]
++                    result.merge(batch)
++                } else if !missing.contains("歷史 HRV") { missing.append("歷史 HRV") }
++            }
++        }
++        return (result, missing)
++    }
++
++    static func report(_ query: COROSReport) async throws -> String {
++        let connection = try await openConnection()
++        return try await call(query.method, using: connection, arguments: query.arguments)
++    }
++}
+diff --git a/App/COROSHealthViews.swift b/App/COROSHealthViews.swift
+new file mode 100644
+index 0000000..cdbba42
+--- /dev/null
++++ b/App/COROSHealthViews.swift
+@@ -0,0 +1,194 @@
++import SwiftUI
++import Charts
++
++struct COROSHealthCard: View {
++    @EnvironmentObject private var store: Store
++    let date: Date
++
++    var body: some View {
++        let fields = store.plan.corosHealth.days[Plan.key(date)] ?? [:]
++        let history = store.plan.corosHealth.days
++        let hrv = (0..<7).reversed().map { offset -> Double? in
++            guard let day = Calendar.current.date(byAdding: .day, value: -offset, to: date) else { return nil }
++            return COROSHealth.number(history[Plan.key(day)]?["HRV Avg"])
++        }
++        return NavigationLink {
++            COROSHealthView(date: date)
++        } label: {
++            RitualCard {
++                VStack(alignment: .leading, spacing: 12) {
++                    HStack {
++                        VitaGlyph(symbol: "waveform.path.ecg", tint: .vitaCoral)
++                        Text("COROS 健康").font(.headline)
++                        Spacer(minLength: 0)
++                        if hrv.contains(where: { $0 != nil }) {
++                            WeekBars(values: hrv, color: .vitaCoral)
++                                .accessibilityLabel("近七日 HRV")
++                        }
++                        Image(systemName: "chevron.right").font(.caption)
++                    }
++                    if fields.isEmpty {
++                        Text(store.corosConnected ? "這天尚無資料，查看趨勢與同步狀態" : "查看紀錄或連結 COROS")
++                            .font(.subheadline).foregroundStyle(.secondary)
++                    } else {
++                        WellnessMetricGroup {
++                            WellnessMetric(label: "夜間 HRV", value: fields["HRV Avg"] ?? "—")
++                            WellnessMetric(label: "靜息心率", value: fields["Test RHR"] ?? "—")
++                            WellnessMetric(label: "恢復", value: fields["Recovery"] ?? "—")
++                        }
++                    }
++                }
++            }
++        }.buttonStyle(.plain)
++    }
++}
++
++struct COROSHealthView: View {
++    @EnvironmentObject private var store: Store
++    @State private var date: Date
++    @State private var metric = "HRV Avg"
++    @State private var duration = 7
++    private let trends = ["HRV Avg","Baseline","Test RHR","Sleep HR Avg","HR Avg","Average Stress",
++                          "Steps","Calories","Recovery","Short-Term Load","Long-Term Load","Load Ratio","Weight"]
++
++    init(date: Date = Date()) { _date = State(initialValue: date) }
++
++    private var health: COROSHealth { store.plan.corosHealth }
++    private var key: String { Plan.key(date) }
++    private var fields: COROSHealth.Fields { health.days[key] ?? [:] }
++
++    var body: some View {
++        List {
++            Section {
++                DatePicker("查看日期", selection: $date, in: ...Date(), displayedComponents: .date)
++                if store.corosConnected {
++                    Button(store.corosSyncing ? "同步中…" : "立即同步") { store.syncCOROS() }
++                        .disabled(store.corosSyncing)
++                    if let status = store.corosStatus { Text(status).font(.caption) }
++                } else {
++                    NavigationLink("連結 COROS") { COROSTrainingView() }
++                }
++                if let latest = health.days.keys.filter({ $0 <= key && health.days[$0]?["HRV Avg"] != nil }).max(),
++                   latest != key, let day = Plan.date(forKey: latest) {
++                    Button("查看最近有 HRV 的日期 · \(Plan.displayDate(latest))") { date = day }
++                }
++            } footer: {
++                Text("夜間 HRV 依醒來日期顯示。— 表示沒有該項紀錄。")
++            }
++            Section {
++                VitaSummary(title: "夜間 HRV · \(Plan.displayDate(date))",
++                            figure: fields["HRV Avg"] ?? "—",
++                            footnote: "基準 \(fields["Baseline"] ?? "—")   ·   正常範圍 \(fields["Normal Range"] ?? "—")",
++                            symbol: "waveform.path.ecg", fraction: nil)
++                if fields["Evaluation"] != nil { values(["Evaluation"], in: fields) }
++            }
++            trend
++            Section("心率與壓力") {
++                values(["Test RHR","HR Avg","HR Min","HR Max","Sleep HR Avg","Sleep HR Min","Sleep HR Max",
++                        "Average Stress","Relaxed","Low","Medium","High"], in: fields)
++            }
++            Section("日常活動與體重") {
++                values(["Steps","Calories","Exercise","Weight"], in: fields)
++            }
++            Section("睡眠") {
++                if let sleep = store.plan.corosTraining.sleep.first(where: { $0.date == key }) {
++                    COROSSleepRow(sleep: sleep, showDate: false)
++                }
++                values(["Total","Deep","Light","REM","Awake"], in: fields)
++            }
++            Section("當日訓練負荷與恢復") {
++                values(["Recovery","Short-Term Load","Long-Term Load","Load Ratio","Comment"], in: fields)
++            }
++            if !health.current.isEmpty {
++                Section("最新狀態 · 不隨查看日期切換") {
++                    values(health.current.keys.sorted(), in: health.current)
++                }
++            }
++            COROSReportsSection(date: date)
++            Section("各項最近更新時間") {
++                ForEach(COROSHealth.Source.allCases, id: \.rawValue) { source in
++                    LabeledContent(source.rawValue, value: health.updated[source.rawValue]?.formatted(date: .numeric, time: .shortened) ?? "—")
++                }
++                if store.corosConnected {
++                    Button("重新同步近 30 天健康與歷史活動") { store.syncCOROS(restartHistory: true) }
++                        .disabled(store.corosSyncing)
++                }
++            }
++        }
++        .vitaPage()
++        .navigationTitle("COROS 健康")
++        .navigationBarTitleDisplayMode(.inline)
++    }
++
++    private func values(_ keys: [String], in data: COROSHealth.Fields) -> some View {
++        ForEach(keys, id: \.self) { name in
++            let value = data[name] ?? "—"
++            LabeledContent(Self.labels[name] ?? name, value: Self.translations[value] ?? value)
++                .monospacedDigit()
++        }
++    }
++
++    private struct Point: Identifiable {
++        let id: Date
++        let value: Double
++    }
++
++    private var points: [Point] {
++        let calendar = Calendar(identifier: .gregorian)
++        return (0..<duration).reversed().compactMap { offset -> Point? in
++            guard let day = calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: date)),
++                  let value = COROSHealth.number(health.days[Plan.key(day)]?[metric]) else { return nil }
++            return Point(id: day, value: value)
++        }
++    }
++
++    private var trend: some View {
++        let series = points
++        let first = Calendar(identifier: .gregorian).date(byAdding: .day, value: 1 - duration, to: date) ?? date
++        let end = Calendar.current.dateInterval(of: .day, for: date)?.end ?? date
++        return Section("截至所選日期的趨勢") {
++            Picker("指標", selection: $metric) {
++                ForEach(trends, id: \.self) { name in Text(Self.labels[name] ?? name).tag(name) }
++            }
++            Picker("區間", selection: $duration) {
++                Text("7 天").tag(7)
++                Text("30 天").tag(30)
++            }.pickerStyle(.segmented)
++            if series.isEmpty {
++                Text("這段期間尚無資料").foregroundStyle(.secondary)
++            } else {
++                Chart(series) { point in
++                    BarMark(x: .value("日期", point.id, unit: .day), y: .value("數值", point.value))
++                        .foregroundStyle(Color.ritualGreen.gradient)
++                        .cornerRadius(4)
++                }
++                .chartXScale(domain: Calendar.current.startOfDay(for: first)...end)
++                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in
++                    AxisValueLabel(format: .dateTime.month().day())
++                } }
++                .frame(height: 165)
++                DisclosureGroup("每日數值 · \(series.count) 天有紀錄") {
++                    ForEach(Array(series.reversed())) { point in
++                        LabeledContent(Plan.displayDate(point.id), value: health.days[Plan.key(point.id)]?[metric] ?? "—")
++                    }
++                }
++            }
++        }
++    }
++
++    private static let labels = [
++        "HRV Avg":"平均 HRV（ms）", "Baseline":"個人基準（ms）", "Normal Range":"正常範圍", "Evaluation":"COROS 評估",
++        "Test RHR":"測試靜息心率（bpm）", "HR Avg":"平均心率（bpm）","HR Min":"最低心率","HR Max":"最高心率",
++        "Sleep HR Avg":"睡眠平均心率（bpm）","Sleep HR Min":"睡眠最低心率","Sleep HR Max":"睡眠最高心率",
++        "Average Stress":"平均壓力","Relaxed":"放鬆","Low":"低壓力","Medium":"中壓力","High":"高壓力",
++        "Steps":"步數","Calories":"熱量（kcal）","Exercise":"運動時間","Weight":"體重（kg）",
++        "Total":"總睡眠","Deep":"深睡","Light":"淺睡","REM":"快速動眼期","Awake":"清醒",
++        "Short-Term Load":"短期負荷","Long-Term Load":"長期負荷","Load Ratio":"負荷比","Comment":"訓練評估",
++        "Recovery":"恢復（%）","Level":"恢復狀態","Estimated Full Recovery":"預估完全恢復",
++        "HRV Baseline":"日常 HRV 基準","Resting HR (current)":"目前靜息心率","VO2max":"最大攝氧量",
++        "Running Level":"跑步能力","Threshold Pace":"乳酸閾值配速","Threshold HR":"乳酸閾值心率",
++        "Threshold Heart Rate":"乳酸閾值心率","5 km Prediction":"5K 預測","10 km Prediction":"10K 預測",
++        "Half Marathon Prediction":"半馬預測","Marathon Prediction":"全馬預測"
++    ]
++    private static let translations = ["Normal":"正常","Low":"偏低","High":"偏高","Fresh":"已恢復","Optimized":"最佳化"]
++}
+diff --git a/App/COROSReports.swift b/App/COROSReports.swift
+new file mode 100644
+index 0000000..ee2603f
+--- /dev/null
++++ b/App/COROSReports.swift
+@@ -0,0 +1,155 @@
++import SwiftUI
++
++struct COROSReport {
++    let title: String
++    let method: String
++    var arguments: [String: Any] = [:]
++
++    init(_ title: String, _ method: String, _ arguments: [String: Any] = [:]) {
++        self.title = title
++        self.method = method
++        self.arguments = arguments
++    }
++}
++
++private struct ReportLinks: View {
++    let reports: [COROSReport]
++    var body: some View {
++        ForEach(reports, id: \.title) { report in
++            NavigationLink(report.title) { COROSReportView(query: report) }
++        }
++    }
++}
++
++struct COROSReportsSection: View {
++    let date: Date
++
++    var body: some View {
++        let day = Plan.key(date).replacingOccurrences(of: "-", with: "")
++        let dates = ["startDate": day, "endDate": day]
++        Section("當日明細 · \(Plan.displayDate(date))") {
++            ReportLinks(reports: [
++                COROSReport("睡眠 HRV 與逐筆數值", "querySleepHrv", dates),
++                COROSReport("睡眠階段", "querySleepStages", dates),
++                COROSReport("全天心率", "queryHeartRateTimeSeries", dates),
++                COROSReport("全天壓力", "queryStressTimeSeries", dates),
++                COROSReport("健康測量、呼吸與血氧", "queryHealthCheckTimeSeries", dates),
++                COROSReport("每日活動與健康", "queryDailyHealthData", dates),
++                COROSReport("EvoLab 歷史", "queryEvoLab", dates),
++                COROSReport("訓練安排", "queryTrainingSchedule", dates)
++            ])
++        }
++        Section {
++            ReportLinks(reports: [
++                COROSReport("近期健康測量或上次紀錄", "queryHealthCheckTimeSeries", ["days": 7]),
++                COROSReport("跑步個人紀錄", "queryPersonalRecords", ["sport": "run"]),
++                COROSReport("自行車個人紀錄", "queryPersonalRecords", ["sport": "cycle"]),
++                COROSReport("跑步能力與賽事預測", "queryEvoLab"),
++                COROSReport("訓練計畫庫", "queryTrainingPlanLibrary", ["statusList": [0,1,2]]),
++                COROSReport("訓練課程庫", "queryWorkoutLibrary"),
++                COROSReport("已儲存路線", "queryRoutes"),
++                COROSReport("地圖標記", "queryMapMarkers"),
++                COROSReport("裝置", "queryDevices"),
++                COROSReport("個人資料", "queryUserInfo"),
++                COROSReport("生理週期", "queryMenstruationCycles")
++            ])
++        } header: { Text("更多 COROS 資料") }
++        footer: { Text("點開時連線讀取 COROS 原文，明細不寫入備份。支援項目依裝置與帳號而異。") }
++    }
++}
++
++struct COROSActivityReports: View {
++    let label: String
++    let sport: Int
++
++    var body: some View {
++        let args: [String: Any] = ["labelId": label, "sportType": sport]
++        List {
++            ReportLinks(reports: [
++                COROSReport("活動摘要", "queryActivitySummary", args),
++                COROSReport("完整活動數據", "queryActivityDetail", args),
++                COROSReport("分圈資料", "queryActivityLapData", args),
++                COROSReport("最後 5 分鐘", "queryCustomActivityLapData", args.merging(["lastSeconds": 300]) { _, new in new }),
++                COROSReport("活動標記", "queryActivityMarkers", ["labelId": label])
++            ])
++        }.navigationTitle("活動明細")
++    }
++}
++
++private struct COROSReportView: View {
++    let query: COROSReport
++    @State private var lines: [String] = []
++    @State private var error: String?
++    @State private var loading = false
++    @State private var cursor: String?
++    @State private var selectedID = ""
++
++    var body: some View {
++        ScrollView {
++            LazyVStack(alignment: .leading, spacing: 7) {
++                if !lines.isEmpty && (query.method == "queryTrainingPlanLibrary" || query.method == "queryWorkoutLibrary") {
++                    let plan = query.method == "queryTrainingPlanLibrary"
++                    TextField(plan ? "貼上 Plan ID" : "貼上 Workout ID", text: $selectedID)
++                        .textFieldStyle(.roundedBorder)
++                    let identifier = selectedID.trimmingCharacters(in: .whitespacesAndNewlines)
++                    NavigationLink(plan ? "查看計畫內容" : "查看課程內容") {
++                        COROSReportView(query: plan
++                            ? COROSReport("計畫內容", "queryTrainingPlanDetails", ["planId": identifier])
++                            : COROSReport("課程內容", "queryWorkoutDetails", ["workoutId": identifier]))
++                    }.disabled(identifier.isEmpty)
++                }
++                ForEach(lines.indices, id: \.self) { index in
++                    Text(verbatim: lines[index])
++                        .font(.system(.footnote, design: .monospaced))
++                        .textSelection(.enabled)
++                }
++                if loading {
++                    ProgressView("讀取 COROS…")
++                } else if let error {
++                    Text(error)
++                    Button("重試") { Task { await load() } }
++                } else if cursor != nil {
++                    Button("載入下一頁") { Task { await load() } }
++                }
++            }.padding().frame(maxWidth: .infinity, alignment: .leading)
++        }
++        .navigationTitle(query.title)
++        .navigationBarTitleDisplayMode(.inline)
++        .task { if lines.isEmpty { await load() } }
++    }
++
++    @MainActor private func load() async {
++        guard !loading else { return }
++        loading = true
++        defer { loading = false }
++        error = nil
++        var page = query
++        if let cursor { page.arguments["cursor"] = cursor }
++        do {
++            let text = try await COROSClient.report(page)
++            let result = text.components(separatedBy: .newlines)
++            lines.append(contentsOf: result)
++            let prefix = "Next cursor:"
++            cursor = result.first(where: { $0.hasPrefix(prefix) }).map {
++                String($0.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
++            }
++        } catch {
++            self.error = error.localizedDescription
++        }
++    }
++}
++
++struct COROSCourseLink: View {
++    let workout: COROSWorkout
++
++    var body: some View {
++        let parts = workout.id.split(separator: "-")
++        if parts.count == 6 {
++            let day = workout.date.replacingOccurrences(of: "-", with: "")
++            let query = parts[4] == "standalone"
++                ? COROSReport("課表明細", "queryScheduledWorkoutDetails", ["date": day, "idInPlan": String(parts[5])])
++                : COROSReport("當日計畫", "queryTrainingPlanDetails", ["planId": String(parts[4]), "startDay": day, "endDay": day])
++            NavigationLink("查看課表明細") { COROSReportView(query: query) }.font(.subheadline)
++        }
++    }
++}
+diff --git a/App/COROSResponses.swift b/App/COROSResponses.swift
+index e2c1b48..af2c90b 100644
+--- a/App/COROSResponses.swift
++++ b/App/COROSResponses.swift
+@@ -231,8 +231,7 @@ enum COROSResponses {
+     }
+ 
+     private static func lines(in response: String) -> [String] {
+-        let unwrapped = (try? JSONSerialization.jsonObject(with: Data(response.utf8), options: .fragmentsAllowed)) as? String
+-        return (unwrapped ?? response).trimmingCharacters(in: .whitespacesAndNewlines)
++        return COROSHealth.unwrapped(response).trimmingCharacters(in: .whitespacesAndNewlines)
+             .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+     }
+ 
+diff --git a/App/COROSTrainingViews.swift b/App/COROSTrainingViews.swift
+index 5b51512..ef583b2 100644
+--- a/App/COROSTrainingViews.swift
++++ b/App/COROSTrainingViews.swift
+@@ -58,6 +58,7 @@ struct COROSTrainingView: View {
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: 16) {
+                 connectionCard(lastImport: training.lastImport)
++                COROSHealthCard(date: Date())
+ 
+                 Picker("COROS 紀錄", selection: $selection) {
+                     ForEach(Category.allCases, id: \.self) { category in
+@@ -81,7 +82,7 @@ struct COROSTrainingView: View {
+             .frame(maxWidth: 640)
+             .frame(maxWidth: .infinity)
+         }
+-        .background(Color(uiColor: .systemGroupedBackground))
++        .background { VitaBackdrop() }
+         .navigationTitle("COROS 訓練")
+         .navigationBarTitleDisplayMode(.inline)
+         .onChange(of: scenePhase) { _, phase in
+@@ -283,12 +284,7 @@ private struct COROSPanel<Content: View>: View {
+         }
+         .padding(16)
+         .frame(maxWidth: .infinity, alignment: .leading)
+-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+-        .overlay {
+-            RoundedRectangle(cornerRadius: 18)
+-                .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+-                .allowsHitTesting(false)
+-        }
++        .modifier(VitaSurface())
+     }
+ }
+ 
+@@ -337,6 +333,14 @@ struct COROSWorkoutRow: View {
+     var body: some View {
+         VStack(alignment: .leading, spacing: 10) {
+             if showDate { COROSDateLabel(key: workout.date) }
++            if scheduled && workout.id.hasPrefix("course-") {
++                COROSCourseLink(workout: workout)
++            }
++            if !scheduled, let sport = workout.sportType, workout.id.hasPrefix("activity-") {
++                NavigationLink("查看活動數據與分圈") {
++                    COROSActivityReports(label: String(workout.id.dropFirst(9)), sport: sport)
++                }.font(.subheadline)
++            }
+             Text(workout.name)
+                 .font(.system(.title3, design: .rounded).weight(.semibold))
+                 .fixedSize(horizontal: false, vertical: true)
+diff --git a/App/Dashboard.swift b/App/Dashboard.swift
+new file mode 100644
+index 0000000..13fcd1b
+--- /dev/null
++++ b/App/Dashboard.swift
+@@ -0,0 +1,169 @@
++import SwiftUI
++
++struct TodayHero: View {
++    @EnvironmentObject private var store: Store
++    @Environment(\.dynamicTypeSize) private var typeSize
++    let date: Date
++
++    var body: some View {
++        let session = store.plan.workoutArrangement(on: date)
++        let check = store.plan.workoutCheckIns[Plan.key(date)]
++        VStack(alignment: .leading, spacing: 12) {
++            Label(session.fromCOROS ? "COROS 課表" : "運動安排", systemImage: "figure.run")
++                .font(.subheadline.bold()).foregroundStyle(Color.vitaLime)
++            Text(session.title)
++                .font(.system(.title, design: .rounded, weight: .bold))
++                .fixedSize(horizontal: false, vertical: true)
++                .padding(.trailing, typeSize.isAccessibilitySize ? 0 : 70)
++            if let check, check.title != session.title {
++                Text("已打卡 · \(check.title)").font(.caption)
++            }
++            if session.canCheckIn || check != nil {
++                Button {
++                    store.update { $0.setWorkoutCompleted(check == nil, on: date) }
++                } label: {
++                    Label(check == nil ? "完成運動" : "已完成 · 取消打卡",
++                          systemImage: check == nil ? "circle" : "checkmark.circle.fill")
++                        .font(.subheadline.bold()).padding(.horizontal, 17)
++                        .frame(minHeight: 44).foregroundStyle(Color.vitaInk)
++                        .background(Color.vitaLime, in: Capsule())
++                }.buttonStyle(.plain)
++            } else {
++                Text("今天沒有安排訓練").font(.subheadline)
++            }
++        }
++        .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
++        .padding(22).foregroundStyle(.white)
++        .background { VitaLandscape().opacity(typeSize.isAccessibilitySize ? 0.35 : 1).background(Color.vitaInk) }
++        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
++        .shadow(color: Color.vitaInk.opacity(0.12), radius: 10, y: 5)
++    }
++}
++
++enum DailyAnchor: Hashable { case challenge, medicine }
++
++struct TodayProgress: View {
++    @EnvironmentObject private var store: Store
++    @Environment(\.dynamicTypeSize) private var typeSize
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++    let date: Date
++    let scroll: ScrollViewProxy
++    let record: DailyRecord
++
++    var body: some View {
++        let water = store.plan.hydration
++        let total = water.total(on: date)
++        let round = store.plan.challenges.last
++        let day = round?.day(on: date) ?? 0
++        let active = (1...Operation66.duration).contains(day)
++        let count = round?.checks[day]?.count ?? 0
++        let tasks = active ? (round?.tasks.count ?? 0) : 0
++        let handled = record.entries.filter { $0.state != "pending" }.count
++        let layout = typeSize >= .xxLarge ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
++        layout {
++            NavigationLink {
++                HydrationView(initialDate: date).tint(Color.hydrationBlue)
++            } label: {
++                tile("飲水", "\(total) mL", total, water.dailyGoal, "drop.fill", .hydrationBlue)
++            }
++            Button { jump(.challenge) } label: {
++                tile("自律", active ? "\(count) / \(tasks)" : (round == nil ? "開始" : "查看"),
++                     count, tasks, "flag.fill", .ritualGreen)
++            }
++            Button { jump(.medicine) } label: {
++                tile("保健品", record.entries.isEmpty ? "無安排" : "\(handled) / \(record.entries.count)",
++                     handled, record.entries.count, "pills.fill", .vitaCoral)
++            }
++            .accessibilityHint("跳至服用與略過紀錄")
++        }.buttonStyle(.plain)
++    }
++
++    private func jump(_ anchor: DailyAnchor) {
++        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.32)) { scroll.scrollTo(anchor, anchor: .top) }
++    }
++
++    private func tile(_ title: String, _ text: String, _ n: Int, _ target: Int, _ icon: String, _ tint: Color) -> some View {
++        let wide = typeSize >= .xxLarge
++        let layout = wide ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 5))
++        return layout {
++            VitaRing(fraction: Double(n) / Double(max(1, target)), symbol: icon, tint: tint, size: 38)
++            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
++            if wide { Spacer() }
++            Text(text).font(.system(.subheadline, design: .rounded, weight: .bold))
++                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
++        }
++        .padding(.vertical, 13).padding(.horizontal, wide ? 14 : 4)
++        .frame(minWidth: 0, maxWidth: .infinity).modifier(VitaSurface(radius: 19))
++        .contentShape(Rectangle()).accessibilityElement(children: .combine)
++        .accessibilityValue(title == "飲水" ? "目標 \(target) mL" : "")
++    }
++}
++
++struct VitaMenuRow: View {
++    let title: String
++    let detail: String
++    let symbol: String
++    let tint: Color
++    var body: some View {
++        HStack(spacing: 13) {
++            VitaGlyph(symbol: symbol, tint: tint)
++            VStack(alignment: .leading, spacing: 4) {
++                Text(title).font(.headline).foregroundStyle(.primary)
++                Text(detail).font(.caption).foregroundStyle(.secondary)
++            }
++        }.padding(.vertical, 4)
++    }
++}
++
++extension View {
++    func vitaPage() -> some View {
++        scrollContentBackground(.hidden).background { VitaBackdrop() }
++    }
++}
++
++struct VitaSummary: View {
++    let title: String
++    let figure: String
++    let footnote: String
++    let symbol: String
++    let fraction: Double?
++
++    var body: some View {
++        ViewThatFits(in: .horizontal) {
++            HStack(spacing: 12) {
++                copy.fixedSize(horizontal: true, vertical: false)
++                Spacer(minLength: 0)
++                if let fraction { VitaRing(fraction: fraction, symbol: symbol, tint: .vitaLime, size: 60) }
++            }
++            copy
++        }
++        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
++        .foregroundStyle(.white)
++        .background(LinearGradient(colors: [.vitaInk, .vitaPine], startPoint: .topLeading, endPoint: .bottomTrailing))
++        .clipShape(RoundedRectangle(cornerRadius: 22))
++        .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
++    }
++
++    private var copy: some View {
++        VStack(alignment: .leading, spacing: 7) {
++            Label(title, systemImage: symbol).font(.subheadline.bold()).foregroundStyle(Color.vitaLime)
++            Text(figure).font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
++            Text(footnote).font(.caption.weight(.medium))
++        }
++    }
++}
++
++struct WeekBars: View {
++    let values: [Double?]
++    let color: Color
++    var body: some View {
++        let high = max(1, values.compactMap { $0 }.max() ?? 0)
++        HStack(alignment: .bottom, spacing: 4) {
++            ForEach(values.indices, id: \.self) { index in
++                let value = values[index]
++                Capsule().fill(value == nil ? Color.secondary.opacity(0.22) : color.opacity(index == values.count - 1 ? 1 : 0.48))
++                    .frame(width: 5, height: max(3, 27 * CGFloat((value ?? 0) / high)))
++            }
++        }.frame(height: 27, alignment: .bottom).accessibilityHidden(true)
++    }
++}
+diff --git a/App/HealthReportViews.swift b/App/HealthReportViews.swift
+index 7926816..769a4b8 100644
+--- a/App/HealthReportViews.swift
++++ b/App/HealthReportViews.swift
+@@ -60,6 +60,7 @@ struct HealthReportsView: View {
+                 Button { addingItem = true } label: { Label("新增自訂項目", systemImage: "plus") }
+             }
+         }
++        .vitaPage()
+         .navigationTitle("健康報告")
+         .toolbar {
+             Button { addingItem = true } label: { Image(systemName: "plus") }
+@@ -129,6 +130,7 @@ struct MeasurementReportCategoryView<Catalog: MeasurementReportCatalog>: View {
+             }
+             Button { addingItem = true } label: { Label("新增自訂項目", systemImage: "plus") }
+         }
++        .vitaPage()
+         .navigationTitle(category)
+         .navigationBarTitleDisplayMode(.inline)
+         .sheet(isPresented: $editing) {
+@@ -237,6 +239,7 @@ private struct EditMeasurementReportResults<Catalog: MeasurementReportCatalog>:
+                     Text("可輸入數字、帶有大於或小於符號的結果，或報告上的文字。清空欄位即可移除這筆紀錄的值。")
+                 }
+             }
++            .vitaPage()
+             .navigationTitle(Catalog.displayKey(record))
+             .navigationBarTitleDisplayMode(.inline)
+             .sheet(item: $referenceItem) { item in
+@@ -350,6 +353,7 @@ struct EditHealthReportItem<Catalog: MeasurementReportCatalog>: View {
+                     }
+                 }
+             }
++            .vitaPage()
+             .navigationTitle(standard ? "設定參考值" : referenceOnly ? "設定單位與參考值" : item == nil ? "新增檢查項目" : "編輯檢查項目")
+             .navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+@@ -432,6 +436,7 @@ struct ManageHealthReportCategories<Catalog: MeasurementReportCatalog>: View {
+             }
+         }
+         .environment(\.editMode, $sorting)
++        .vitaPage()
+         .navigationTitle("管理檢查分類")
+         .toolbar {
+             ToolbarItem(placement: .topBarTrailing) {
+@@ -496,6 +501,7 @@ private struct DeleteHealthReportCategory<Catalog: MeasurementReportCatalog>: Vi
+                     }
+                 }
+             }
++            .vitaPage()
+             .navigationTitle("刪除檢查分類")
+             .navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+diff --git a/App/HealthWaterShortcutViews.swift b/App/HealthWaterShortcutViews.swift
+index 336254e..6a886e7 100644
+--- a/App/HealthWaterShortcutViews.swift
++++ b/App/HealthWaterShortcutViews.swift
+@@ -51,6 +51,7 @@ private struct HealthWaterShortcutSettings: View {
+                 Text("可在「捷徑 → 自動化」設定離開 VitaDay 時立即執行。小工具打卡也會在下次執行時送出。同步需解鎖 iPhone。")
+             }
+         }
++        .vitaPage()
+         .navigationTitle("Apple 健康水分")
+     }
+ 
+diff --git a/App/HistoryViews.swift b/App/HistoryViews.swift
+index f4a23d4..34c1e8c 100644
+--- a/App/HistoryViews.swift
++++ b/App/HistoryViews.swift
+@@ -27,6 +27,7 @@ struct HistoryView: View {
+                 }
+                 .pickerStyle(.segmented)
+ 
++                COROSHealthCard(date: Date())
+                 waterCard(summary)
+                 sleepCard(summary)
+                 RunningMileageView(activities: store.plan.corosTraining.completed)
+@@ -65,7 +66,7 @@ struct HistoryView: View {
+             .frame(maxWidth: 640)
+             .frame(maxWidth: .infinity)
+         }
+-        .background(Color.ritualGreen.opacity(0.05))
++        .background { VitaBackdrop() }
+         .navigationTitle("紀錄")
+     }
+ 
+@@ -367,12 +368,12 @@ struct WellnessMetric: View {
+             Text(label).font(.caption).foregroundStyle(.secondary)
+             Text(value)
+                 .font(.system(.headline, design: .rounded).weight(.semibold))
+-                .monospacedDigit()
++                .monospacedDigit().minimumScaleFactor(0.78)
+                 .fixedSize(horizontal: false, vertical: true)
+         }
+         .padding(10)
+         .frame(maxWidth: .infinity, alignment: .leading)
+-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 11))
++        .background(Color.vitaPaper, in: RoundedRectangle(cornerRadius: 13))
+         .accessibilityElement(children: .combine)
+     }
+ }
+diff --git a/App/HydrationViews.swift b/App/HydrationViews.swift
+index b7063b5..900e970 100644
+--- a/App/HydrationViews.swift
++++ b/App/HydrationViews.swift
+@@ -1,14 +1,14 @@
+ import SwiftUI
+ 
+-extension Color {
+-    static let hydrationBlue = Color(red: 0.08, green: 0.39, blue: 0.70)
+-}
+-
+ struct HydrationView: View {
+     @EnvironmentObject private var store: Store
+     @State private var selectedDate: Date?
+     @State private var choosingDate = false
+ 
++    init(initialDate: Date? = nil) {
++        _selectedDate = State(initialValue: initialDate.flatMap { Calendar.current.isDateInToday($0) ? nil : $0 })
++    }
++
+     var body: some View {
+         let date = selectedDate ?? Date()
+         let hydration = store.plan.hydration
+@@ -25,17 +25,15 @@ struct HydrationView: View {
+                 if today {
+                     ProgressView(value: Double(min(total, hydration.dailyGoal)), total: Double(hydration.dailyGoal))
+                         .tint(.white)
+-                    Text("每日目標 \(hydration.dailyGoal) mL").font(.caption)
++                    Text(total >= hydration.dailyGoal ? "已達成每日目標 · \(hydration.dailyGoal) mL" : "目標 \(hydration.dailyGoal) mL · 還差 \(hydration.dailyGoal - total) mL")
++                        .font(.subheadline.weight(.medium))
+                 }
+             }
+             .foregroundStyle(.white)
+             .padding(20)
+             .frame(maxWidth: .infinity, alignment: .leading)
+-            .background {
+-                RoundedRectangle(cornerRadius: 22)
+-                    .fill(LinearGradient(colors: [Color(red: 0.10, green: 0.29, blue: 0.57), .hydrationBlue],
+-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+-            }
++            .background { VitaLandscape(water: true) }
++            .clipShape(RoundedRectangle(cornerRadius: 24))
+             .listRowInsets(EdgeInsets())
+             .listRowBackground(Color.clear)
+ 
+@@ -65,7 +63,8 @@ struct HydrationView: View {
+                             }
+                         } label: {
+                             HStack {
+-                                Label(preset.name, systemImage: preset.displayIcon.symbol)
++                                VitaGlyph(symbol: preset.displayIcon.symbol, tint: .hydrationBlue)
++                                Text(preset.name).font(.headline)
+                                 Spacer()
+                                 Text("+\(preset.milliliters) mL").monospacedDigit()
+                             }
+@@ -121,7 +120,7 @@ struct HydrationView: View {
+ #endif
+         }
+         .scrollContentBackground(.hidden)
+-        .background(Color.hydrationBlue.opacity(0.08))
++        .background { VitaBackdrop(tint: .hydrationBlue) }
+         .navigationTitle("飲水")
+         .sheet(isPresented: $choosingDate) {
+             RecordDatePicker(date: date) { chosen in
+@@ -153,7 +152,8 @@ private struct DrinkPresetsView: View {
+                         editing = preset
+                     } label: {
+                         HStack {
+-                            Label(preset.name, systemImage: preset.displayIcon.symbol)
++                            VitaGlyph(symbol: preset.displayIcon.symbol, tint: .hydrationBlue)
++                                Text(preset.name).font(.headline)
+                             Spacer()
+                             Text("\(preset.milliliters) mL").monospacedDigit().foregroundStyle(.secondary)
+                         }
+diff --git a/App/InBodyReportViews.swift b/App/InBodyReportViews.swift
+index bf1c915..91e3efc 100644
+--- a/App/InBodyReportViews.swift
++++ b/App/InBodyReportViews.swift
+@@ -61,6 +61,7 @@ struct InBodyReportsView: View {
+                 }
+             }
+         }
++        .vitaPage()
+         .navigationTitle("InBody")
+         .sheet(isPresented: $addingItem) {
+             EditHealthReportItem(reportsKey: \Plan.inBodyReports, category: InBodyReports.standardCategories[0])
+diff --git a/App/Models.swift b/App/Models.swift
+index b4ee5d6..5b04f64 100644
+--- a/App/Models.swift
++++ b/App/Models.swift
+@@ -47,6 +47,10 @@ struct Plan: Codable {
+     var healthReports = HealthReports()
+     var inBodyReports = InBodyReports()
+     var corosTraining = COROSTraining()
++    var corosHealth = COROSHealth()
++    var challenges: [Operation66] = []
++    var races: [RunningRace] = []
++    var weeklyGoalKM: Int?
+ 
+     init() {}
+ 
+@@ -65,6 +69,10 @@ struct Plan: Codable {
+         healthReports = try values.decodeIfPresent(HealthReports.self, forKey: .healthReports) ?? HealthReports()
+         inBodyReports = try values.decodeIfPresent(InBodyReports.self, forKey: .inBodyReports) ?? InBodyReports()
+         corosTraining = try values.decodeIfPresent(COROSTraining.self, forKey: .corosTraining) ?? COROSTraining()
++        corosHealth = try values.decodeIfPresent(COROSHealth.self, forKey: .corosHealth) ?? COROSHealth()
++        challenges = try values.decodeIfPresent([Operation66].self, forKey: .challenges) ?? []
++        races = try values.decodeIfPresent([RunningRace].self, forKey: .races) ?? []
++        weeklyGoalKM = try values.decodeIfPresent(Int.self, forKey: .weeklyGoalKM)
+     }
+ 
+     static var template: Plan {
+@@ -99,12 +107,32 @@ struct Plan: Codable {
+         return date
+     }
+ 
++    // The repository validates every record on every write, including widget taps.
++    // Check Gregorian civil dates without allocating a DateFormatter for each row.
+     static func isDateKey(_ key: String) -> Bool {
+-        let formatter = dateKeyFormatter()
+-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+-        guard let date = formatter.date(from: key) else { return false }
+-        return formatter.string(from: date) == key
++        guard key.utf8.count == 10 else { return false }
++        var year = 0, month = 0, day = 0
++        for (index, byte) in key.utf8.enumerated() {
++            if index == 4 || index == 7 {
++                guard byte == 45 else { return false }
++                continue
++            }
++            guard (48...57).contains(byte) else { return false }
++            let digit = Int(byte) - 48
++            if index < 4 { year = year * 10 + digit }
++            else if index < 7 { month = month * 10 + digit }
++            else { day = day * 10 + digit }
++        }
++        guard year > 0, (1...12).contains(month), day > 0 else { return false }
++        switch month {
++        case 2:
++            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
++            return day <= (leap ? 29 : 28)
++        case 4, 6, 9, 11: return day <= 30
++        default: return day <= 31
++        }
+     }
++
+     private static func dateKeyFormatter() -> DateFormatter {
+         let formatter = DateFormatter()
+         formatter.locale = Locale(identifier: "en_US_POSIX")
+@@ -230,18 +258,21 @@ extension Plan {
+     var isValid: Bool {
+         guard version == 1, workouts.count == 7, Set(categories).count == categories.count, Set(supplements.map(\.id)).count == supplements.count else { return false }
+         guard supplements.allSatisfy({ s in !s.name.isEmpty && categories.contains(s.category) && s.days.allSatisfy{ (0...6).contains($0) } }) else { return false }
+-        guard hydration.isValid, reminders.isValid, healthReports.isValid, inBodyReports.isValid else { return false }
++        if let weeklyGoalKM, !(1...1000).contains(weeklyGoalKM) { return false }
++        guard races.allSatisfy(\.isValid), Set(races.map(\.id)).count == races.count else { return false }
++        guard challenges.allSatisfy(\.isValid), Set(challenges.map(\.id)).count == challenges.count else { return false }
++        guard corosHealth.isValid, hydration.isValid, reminders.isValid, healthReports.isValid, inBodyReports.isValid else { return false }
+         guard Set(bodyMeasurements.map(\.id)).count == bodyMeasurements.count,
+               bodyMeasurements.allSatisfy(\.isValid), corosTraining.isValid else { return false }
+         guard workoutCheckIns.allSatisfy({ key, checkIn in
+             Self.isDateKey(key) && !checkIn.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+         }) else { return false }
+-        return records.allSatisfy { key, r in key == r.date && Set(r.entries.map(\.id)).count == r.entries.count && r.entries.allSatisfy { ["pending", "taken", "skipped"].contains($0.state) } }
++        return records.allSatisfy { key, r in Self.isDateKey(key) && key == r.date && Set(r.entries.map(\.id)).count == r.entries.count && r.entries.allSatisfy { ["pending", "taken", "skipped"].contains($0.state) } }
+     }
+ }
+ 
+ enum RitualDestination: String, Hashable {
+-    case today, water
++    case today, water, races, challenge, mileage, health
+ 
+     var url: URL { URL(string: "dailyritual://\(rawValue)")! }
+ 
+diff --git a/App/Operation66Views.swift b/App/Operation66Views.swift
+new file mode 100644
+index 0000000..d9cf40d
+--- /dev/null
++++ b/App/Operation66Views.swift
+@@ -0,0 +1,232 @@
++import SwiftUI
++
++struct ChallengeCard: View {
++    @EnvironmentObject private var store: Store
++    let date: Date
++
++    var body: some View {
++        let round = store.plan.challenges.last
++        let day = round?.day(on: date) ?? 0
++        RitualCard {
++            VStack(alignment: .leading, spacing: 10) {
++                NavigationLink {
++                    ChallengeView()
++                } label: {
++                    HStack {
++                        VitaGlyph(symbol: "checkmark.seal.fill", tint: .ritualGreen)
++                        Text("Operation 66").font(.headline).foregroundStyle(Color.primary)
++                        Spacer()
++                        Text(round == nil ? "開始挑戰" : "查看進度").font(.subheadline)
++                        Image(systemName: "chevron.right").font(.caption)
++                    }
++                }
++                if let round {
++                    if (1...Operation66.duration).contains(day) {
++                        ChallengeChecklist(round: round, day: day)
++                    } else {
++                        Text(day < 1 ? "這天尚未開始挑戰" : "挑戰已結束，達標 \(round.stats(through: day).total) 天")
++                            .foregroundStyle(.secondary)
++                    }
++                } else {
++                    Text("選好每天要做的事，連續記錄 66 天。")
++                        .font(.subheadline).foregroundStyle(.secondary)
++                }
++            }
++        }
++    }
++}
++
++private struct ChallengeChecklist: View {
++    @EnvironmentObject private var store: Store
++    let round: Operation66
++    let day: Int
++
++    var body: some View {
++        let done = round.checks[day] ?? []
++        VStack(alignment: .leading, spacing: 0) {
++            HStack {
++                Text("第 \(day) / 66 天")
++                Spacer()
++                Text(round.complete(day) ? "全部完成" : "已完成 \(done.count) / \(round.tasks.count)")
++            }
++            .font(.subheadline.bold()).monospacedDigit()
++            ProgressView(value: Double(done.count), total: Double(round.tasks.count))
++                .tint(Color.ritualGreen).padding(.vertical, 8)
++            ForEach(round.tasks.indices, id: \.self) { index in
++                let checked = done.contains(index)
++                Button {
++                    store.update { plan in
++                        guard let last = plan.challenges.indices.last,
++                              plan.challenges[last].id == round.id else { return }
++                        plan.challenges[last].toggle(index, day: day)
++                    }
++                } label: {
++                    HStack(spacing: 12) {
++                        Image(systemName: checked ? "checkmark.circle.fill" : "circle")
++                            .font(.title2).foregroundStyle(checked ? Color.ritualGreen : Color.secondary)
++                        Text(round.tasks[index]).strikethrough(checked)
++                            .multilineTextAlignment(.leading)
++                        Spacer(minLength: 0)
++                    }
++                    .frame(minHeight: 44).contentShape(Rectangle())
++                }
++                .buttonStyle(.plain)
++                .accessibilityValue(checked ? "已完成" : "未完成")
++            }
++        }
++    }
++}
++
++struct ChallengeView: View {
++    @EnvironmentObject private var store: Store
++    @State private var selected: Int?
++    @State private var editing = false
++
++    var body: some View {
++        TimelineView(.everyMinute) { context in
++            List {
++                if let round = store.plan.challenges.last {
++                    let today = round.day(on: context.date)
++                    let day = min(selected ?? today, today, Operation66.duration)
++                    let stats = round.stats(through: today)
++                    Section {
++                        VitaSummary(title: "\(Plan.displayDate(round.start)) 起",
++                                    figure: stats.total == 66 ? "完成 66 天！" : "達標 \(stats.total) / 66 天",
++                                    footnote: "目前連續 \(stats.streak) 天   ·   最長 \(stats.best) 天",
++                                    symbol: "flag.checkered", fraction: Double(stats.total) / 66)
++                    }
++                    if day > 0, let date = round.date(for: day) {
++                        Section {
++                            ChallengeChecklist(round: round, day: day)
++                        } header: {
++                            HStack {
++                                Text(Plan.displayDate(date))
++                                Spacer()
++                                if day != today && (1...66).contains(today) {
++                                    Button("回到今天") { selected = nil }
++                                }
++                            }
++                        }
++                    }
++                    Section {
++                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 6) {
++                            ForEach(1...Operation66.duration, id: \.self) { number in
++                                dayButton(round, number: number, selected: day, today: today)
++                            }
++                        }
++                    } header: {
++                        Text("66 天紀錄")
++                    } footer: {
++                        Text("深綠代表達標，淺綠代表部分完成。點選已到的日期可補打或取消。漏一天會中斷連續紀錄，挑戰照常進行。")
++                    }
++                } else {
++                    Section("挑戰方式") {
++                        Text("從今天開始，每天完成所有任務就算達標。66 天內可以補打，漏打不用重來。")
++                    }
++                }
++                Section {
++                    Button(store.plan.challenges.isEmpty ? "設定每日任務" : "開始新一輪") { editing = true }
++                }
++                if store.plan.challenges.count > 1 {
++                    Section("歷次挑戰") {
++                        ForEach(Array(store.plan.challenges.dropLast().reversed())) { past in
++                            DisclosureGroup("\(Plan.displayDate(past.start)) 起 · 達標 \(past.stats(through: 66).total) 天") {
++                                ForEach(past.tasks.indices, id: \.self) { index in
++                                    let count = past.checks.values.filter { $0.contains(index) }.count
++                                    LabeledContent(past.tasks[index], value: "\(count) 天")
++                                }
++                            }
++                        }
++                    }
++                }
++            }
++        }
++        .vitaPage()
++        .navigationTitle("Operation 66")
++        .sheet(isPresented: $editing) {
++            ChallengeSetup(previous: store.plan.challenges.last) { selected = nil }
++        }
++    }
++
++    private func dayButton(_ round: Operation66, number: Int, selected: Int, today: Int) -> some View {
++        let done = round.complete(number)
++        let partial = round.checks[number] != nil
++        let fill = done ? Color.vitaPine : (partial ? Color.ritualMint : Color.secondary.opacity(0.1))
++        return Button {
++            self.selected = number
++        } label: {
++            Text("\(number)").font(.subheadline.bold().monospacedDigit())
++                .foregroundStyle(done ? Color.white : (partial ? Color.black : Color.primary))
++                .frame(maxWidth: .infinity, minHeight: 42)
++                .background(fill, in: RoundedRectangle(cornerRadius: 10))
++                .overlay {
++                    if number == selected {
++                        RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary, lineWidth: 2)
++                    }
++                }
++        }
++        .buttonStyle(.plain).disabled(number > today)
++        .opacity(number > today ? 0.35 : 1)
++        .accessibilityLabel("第 \(number) 天")
++        .accessibilityValue(done ? "已達標" : (partial ? "部分完成" : "未打卡"))
++    }
++}
++
++private struct ChallengeSetup: View {
++    @EnvironmentObject private var store: Store
++    @Environment(\.dismiss) private var dismiss
++    let previous: Operation66?
++    let started: () -> Void
++    private struct Draft: Identifiable {
++        let id = UUID()
++        var title: String
++    }
++    @State private var drafts: [Draft]
++    private var tasks: [String] { drafts.map(\.title) }
++    @State private var confirming = false
++
++    init(previous: Operation66?, started: @escaping () -> Void) {
++        self.previous = previous
++        self.started = started
++        _drafts = State(initialValue: (previous?.tasks ?? Operation66.defaults).map { Draft(title: $0) })
++    }
++
++    var body: some View {
++        let valid = Operation66(start: Date(), tasks: tasks).isValid
++        NavigationStack {
++            Form {
++                Section {
++                    ForEach($drafts) { $draft in
++                        TextField("每日任務", text: $draft.title)
++                    }.onDelete { drafts.remove(atOffsets: $0) }
++                    if tasks.count < 12 {
++                        Button("新增任務", systemImage: "plus") { drafts.append(Draft(title: "")) }
++                    }
++                } header: {
++                    Text("每日任務")
++                } footer: {
++                    Text(valid ? "左滑可刪除。開始後本輪任務固定，每天全部完成才算達標。" : "請設定 1 至 12 項任務，每項最多 60 字，不能留白或重複。")
++                }
++                Button("套用建議任務") { drafts = Operation66.defaults.map { Draft(title: $0) } }
++                Button("從今天開始 66 天") {
++                    if previous == nil { start() } else { confirming = true }
++                }.disabled(!valid)
++            }
++            .navigationTitle("設定自律挑戰")
++            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
++            .alert("要開始新一輪嗎？", isPresented: $confirming) {
++                Button("取消", role: .cancel) {}
++                Button("開始新一輪") { start() }
++            } message: {
++                Text("本輪將封存，保留紀錄但無法再補打。")
++            }
++        }
++    }
++
++    private func start() {
++        let round = Operation66(start: Date(), tasks: tasks)
++        guard round.isValid, store.update(reloadWidgets: true, { $0.challenges.append(round) }) else { return }
++        started()
++        dismiss()
++    }
++}
+diff --git a/App/RaceViews.swift b/App/RaceViews.swift
+new file mode 100644
+index 0000000..ff74eb2
+--- /dev/null
++++ b/App/RaceViews.swift
+@@ -0,0 +1,203 @@
++import SwiftUI
++
++struct RaceCountdownCard: View {
++    @EnvironmentObject private var store: Store
++
++    var body: some View {
++        TimelineView(.everyMinute) { context in
++            NavigationLink {
++                RaceListView()
++            } label: {
++                RitualCard {
++                    if let race = store.plan.nextRace(on: context.date) {
++                        RaceRow(race: race, now: context.date)
++                    } else {
++                        HStack {
++                            Label("新增馬拉松賽事倒數", systemImage: "figure.run")
++                                .font(.headline)
++                            Spacer()
++                            Image(systemName: "chevron.right").font(.caption)
++                        }
++                    }
++                }
++            }
++            .buttonStyle(.plain)
++        }
++    }
++}
++
++private struct RaceRow: View {
++    @Environment(\.dynamicTypeSize) private var typeSize
++    private var useVerticalLayout: Bool { typeSize >= .xxLarge }
++    let race: RunningRace
++    let now: Date
++
++    var body: some View {
++        let remaining = race.countdown(from: now)
++        let layout = useVerticalLayout ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
++        layout {
++            VitaGlyph(symbol: "flag.checkered", tint: .vitaCoral)
++            VStack(alignment: .leading, spacing: 5) {
++                Text(race.name).font(.headline)
++                Text("\(Plan.displayDate(race.day)) · \(race.distance.rawValue)")
++                    .font(.subheadline).foregroundStyle(.secondary)
++            }
++            if !useVerticalLayout { Spacer(minLength: 0) }
++            Text(remaining).font(.headline.monospacedDigit())
++                .foregroundStyle(Color.vitaInk)
++                .padding(.horizontal, 10).padding(.vertical, 7)
++                .background(Color.ritualMint, in: Capsule())
++                .layoutPriority(1)
++        }
++        .multilineTextAlignment(.leading)
++        .contentShape(Rectangle())
++    }
++}
++
++struct RaceListView: View {
++    @EnvironmentObject private var store: Store
++    @State private var editing: RunningRace?
++    @State private var deleting: RunningRace?
++
++    var body: some View {
++        TimelineView(.everyMinute) { context in
++            let key = Plan.key(context.date)
++            let sorted = store.plan.races.sorted(by: RunningRace.earlier)
++            let upcoming = sorted.filter { $0.day >= key }
++            let past = sorted.filter { $0.day < key }
++            List {
++                if let next = upcoming.first {
++                    Section {
++                        VitaSummary(title: next.name, figure: next.countdown(from: context.date),
++                                    footnote: [Plan.displayDate(next.day), next.distance.rawValue, next.targetPace]
++                                        .compactMap { $0 }.joined(separator: " · "),
++                                    symbol: "flag.checkered", fraction: nil)
++                    }
++                }
++                Button("新增賽事", systemImage: "plus.circle.fill") {
++                    editing = RunningRace(name: "", day: Plan.key(Date()), distance: .half)
++                }
++                Section("即將開跑") {
++                    if upcoming.isEmpty {
++                        Text("新增比賽後，「今日」會顯示最近一場的倒數。")
++                            .foregroundStyle(.secondary)
++                    }
++                    rows(upcoming, now: context.date)
++                }
++                if !past.isEmpty {
++                    Section("過往賽事") {
++                        rows(Array(past.reversed()), now: context.date)
++                    }
++                }
++            }
++        }
++        .vitaPage()
++        .navigationTitle("馬拉松賽事倒數")
++        .sheet(item: $editing) { race in
++            RaceEditor(race: race, isNew: !store.plan.races.contains { $0.id == race.id })
++        }
++        .alert("刪除賽事？", isPresented: Binding(
++            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
++        ), presenting: deleting) { race in
++            Button("刪除", role: .destructive) {
++                store.update { plan in
++                    plan.races.removeAll { $0.id == race.id }
++                }
++            }
++            Button("取消", role: .cancel) {}
++        } message: { race in
++            Text("將移除「\(race.name)」的賽事資料。")
++        }
++    }
++
++    private func rows(_ races: [RunningRace], now: Date) -> some View {
++        ForEach(races) { race in
++            Button { editing = race } label: {
++                RaceRow(race: race, now: now)
++            }
++            .buttonStyle(.plain)
++            .accessibilityHint("編輯賽事")
++            .swipeActions(allowsFullSwipe: false) {
++                Button(role: .destructive) { deleting = race } label: { Label("刪除", systemImage: "trash") }
++            }
++        }
++    }
++}
++
++private struct RaceEditor: View {
++    @EnvironmentObject private var store: Store
++    @Environment(\.dismiss) private var dismiss
++    @State var race: RunningRace
++    let isNew: Bool
++
++    var body: some View {
++        NavigationStack {
++            Form {
++                TextField("賽事名稱，例如國道馬拉松", text: $race.name)
++                DatePicker("比賽日期", selection: Binding(
++                    get: { Plan.date(forKey: race.day) ?? Date() },
++                    set: { race.day = Plan.key($0) }
++                ), displayedComponents: .date)
++                Picker("組別", selection: $race.distance) {
++                    ForEach(RunningRace.Distance.allCases, id: \.self) { distance in
++                        Text(distance.rawValue).tag(distance)
++                    }
++                }
++                LabeledContent("距離比賽", value: race.countdown(from: Date()))
++                Section("目標完賽時間") {
++                    Toggle("設定時間", isOn: Binding(
++                        get: { race.goalMinutes != nil },
++                        set: { race.goalMinutes = $0 ? 120 : nil }
++                    ))
++                    if let minutes = race.goalMinutes {
++                        Picker("小時", selection: Binding(
++                            get: { (race.goalMinutes ?? 0) / 60 },
++                            set: { race.goalMinutes = max(1, $0 * 60 + minutes % 60) }
++                        )) {
++                            ForEach(0..<24, id: \.self) { Text("\($0) 小時").tag($0) }
++                        }
++                        Picker("分鐘", selection: Binding(
++                            get: { (race.goalMinutes ?? 0) % 60 },
++                            set: { race.goalMinutes = max(1, minutes / 60 * 60 + $0) }
++                        )) {
++                            ForEach(0..<60, id: \.self) { Text("\($0) 分").tag($0) }
++                        }
++                        if let pace = race.targetPace {
++                            LabeledContent("平均配速", value: pace)
++                            DisclosureGroup("每 5 公里累計時間") {
++                                ForEach(race.splits, id: \.label) { split in
++                                    LabeledContent(split.label, value: split.time).monospacedDigit()
++                                }
++                            }
++                        }
++                    }
++                }
++                Section("賽前準備 · 勾選後請儲存") {
++                    ForEach(RunningRace.gear, id: \.self) { item in
++                        Button {
++                            var packed = race.packed ?? []
++                            if !packed.insert(item).inserted { packed.remove(item) }
++                            race.packed = packed
++                        } label: {
++                            Label(item, systemImage: race.packed?.contains(item) == true ? "checkmark.circle.fill" : "circle")
++                        }
++                    }
++                }
++            }
++            .vitaPage()
++            .navigationTitle(isNew ? "新增賽事" : "編輯賽事")
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar {
++                ToolbarItem(placement: .cancellationAction) {
++                    Button("取消") { dismiss() }
++                }
++                ToolbarItem(placement: .confirmationAction) {
++                    Button("儲存") {
++                        race.name = race.name.trimmingCharacters(in: .whitespacesAndNewlines)
++                        if store.update(reloadWidgets: true, { $0.saveRace(race) }) { dismiss() }
++                    }.disabled(!race.isValid)
++                }
++            }
++        }
++    }
++}
+diff --git a/App/ReminderViews.swift b/App/ReminderViews.swift
+index 6d52165..3912c37 100644
+--- a/App/ReminderViews.swift
++++ b/App/ReminderViews.swift
+@@ -103,6 +103,7 @@ struct ReminderSettingsView: View {
+                 Text("依「計畫」裡的每週運動排程提醒。休息日與空白日會跳過。")
+             }
+         }
++        .vitaPage()
+         .navigationTitle("提醒設定")
+     }
+ 
+diff --git a/App/RunningMileageView.swift b/App/RunningMileageView.swift
+index 09553ae..ab4c630 100644
+--- a/App/RunningMileageView.swift
++++ b/App/RunningMileageView.swift
+@@ -129,3 +129,44 @@ struct RunningMileageView: View {
+         "\(distance.formatted(.number.precision(.fractionLength(0...2))))K"
+     }
+ }
++
++struct MileageGoalView: View {
++    @EnvironmentObject private var store: Store
++    @State private var goal = ""
++
++    var body: some View {
++        let summary = MileageSummary(plan: store.plan, date: Date())
++        let value = Int(goal)
++        Form {
++            Section {
++                VitaSummary(title: "本週跑量", figure: String(format: "%.2f km", summary.week),
++                            footnote: summary.target == nil ? "尚未設定每週目標" : summary.goalText,
++                            symbol: "figure.run", fraction: summary.target.map { summary.week / Double($0) })
++            }
++            Section("COROS 已同步跑量") {
++                LabeledContent("本月", value: String(format: "%.2f km", summary.month))
++                if let target = summary.target {
++                    ProgressView(value: min(summary.week, Double(target)), total: Double(target))
++                    LabeledContent("每週 \(target) km", value: summary.goalText)
++                }
++            }
++            Section {
++                TextField("每週公里數", text: $goal).keyboardType(.numberPad)
++                Button("儲存目標") {
++                    store.update { $0.weeklyGoalKM = value }
++                }.disabled(!(1...1000).contains(value ?? 0) || value == summary.target)
++                if summary.target != nil {
++                    Button("取消目標") {
++                        if store.update(reloadWidgets: true, { $0.weeklyGoalKM = nil }) { goal = "" }
++                    }
++                }
++            } footer: {
++                Text("每週一歸零。只計算 COROS 已同步的跑步距離，手動打卡不會增加跑量。")
++            }
++            RunningMileageView(activities: store.plan.corosTraining.completed)
++        }
++        .vitaPage()
++        .navigationTitle("跑量與每週目標")
++        .onAppear { goal = store.plan.weeklyGoalKM.map { String($0) } ?? "" }
++    }
++}
+diff --git a/App/Store.swift b/App/Store.swift
+index 829a393..da43694 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -14,9 +14,10 @@ import WidgetKit
+     let healthWater = HealthWaterSync()
+ #endif
+     private var repository: PlanRepository?
++    private var syncTask: Task<Void, Never>?
+ 
+     func activate() {
+-        if load() { syncCOROS() }
++        if load() { syncCOROS(automatic: true) }
+     }
+ 
+     @discardableResult func load() -> Bool {
+@@ -40,7 +41,7 @@ import WidgetKit
+         }
+     }
+ 
+-    func syncCOROS(restartHistory: Bool = false) {
++    func syncCOROS(restartHistory: Bool = false, automatic: Bool = false) {
+         guard ready, !corosSyncing else { return }
+         corosConnected = COROSClient.connected
+         guard corosConnected else { return }
+@@ -54,8 +55,11 @@ import WidgetKit
+         }
+         corosSyncing = true
+         corosStatus = nil
+-        Task {
++        syncTask = Task {
+             defer {
++                syncTask = nil
++                WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.trainingKind)
++                WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.mileageKind)
+                 corosHistoryProgress = nil
+                 corosSyncing = false
+             }
+@@ -66,7 +70,8 @@ import WidgetKit
+                     activitySyncThrough: plan.corosTraining.activitySyncThrough,
+                     sleepSyncThrough: plan.corosTraining.sleepSyncThrough
+                 )
+-                let missing = data.missingSections
++                try Task.checkCancellation()
++                var missing = data.missingSections
+                 if data.schedule != nil || data.activities != nil || data.sleep != nil {
+                     guard update(reloadWidgets: false, {
+                         $0.corosTraining.merge(schedule: data.schedule, covering: data.dates,
+@@ -83,15 +88,31 @@ import WidgetKit
+                         }
+                     }) else { return }
+                 }
++                let health = plan.corosHealth
++                let recent = health.updated.values.max().map { Calendar.current.isDateInToday($0) && abs($0.timeIntervalSinceNow) < 900 } ?? false
++                if !automatic || !recent || health.updated.count < COROSHealth.Source.allCases.count {
++                    corosHistoryProgress = "正在同步 HRV、健康與 EvoLab"
++                    let (batch, failed) = try await COROSClient.health(using: connection, initial: restartHistory || health.updated.isEmpty)
++                    try Task.checkCancellation()
++                    if !batch.updated.isEmpty || !batch.days.isEmpty {
++                        guard update(reloadWidgets: false, { $0.corosHealth.merge(batch) }) else { return }
++                        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.healthKind)
++                    }
++                    missing += failed
++                    corosHistoryProgress = nil
++                }
+                 if !missing.isEmpty {
+                     corosStatus = "\(missing.joined(separator: "、"))未更新，下次開啟 VitaDay 時會重試。"
+                 }
+                 try await backfillCOROSHistory(using: connection)
++            } catch is CancellationError {
++                return
+             } catch COROSClient.Failure.authorizationExpired {
+                 try? COROSClient.disconnect()
+                 corosConnected = false
+                 corosStatus = COROSClient.Failure.authorizationExpired.localizedDescription
+             } catch {
++                if Task.isCancelled { return }
+                 corosStatus = error.localizedDescription
+             }
+         }
+@@ -101,6 +122,8 @@ import WidgetKit
+         var messages = [corosStatus].compactMap { $0 }
+         do {
+             try await backfillCOROSSleep(using: connection)
++        } catch is CancellationError {
++            throw CancellationError()
+         } catch COROSClient.Failure.authorizationExpired {
+             throw COROSClient.Failure.authorizationExpired
+         } catch {
+@@ -109,6 +132,8 @@ import WidgetKit
+         }
+         do {
+             try await backfillCOROSActivities(using: connection)
++        } catch is CancellationError {
++            throw CancellationError()
+         } catch COROSClient.Failure.authorizationExpired {
+             throw COROSClient.Failure.authorizationExpired
+         } catch {
+@@ -129,7 +154,9 @@ import WidgetKit
+         while let cursor = plan.corosTraining.sleepHistoryStart,
+               let range = COROSTraining.previousSleepRange(before: cursor) {
+             corosHistoryProgress = "正在補齊 \(Plan.displayDate(range.upperBound)) 以前的睡眠"
++            try Task.checkCancellation()
+             let batch = try await COROSClient.importSleepBatch(in: range, using: connection)
++            try Task.checkCancellation()
+             guard update(reloadWidgets: false, {
+                 guard $0.corosTraining.sleepHistoryStart == cursor else { return }
+                 $0.corosTraining.merge(schedule: nil, covering: batch.dates, activities: nil, sleep: batch.records)
+@@ -142,7 +169,9 @@ import WidgetKit
+         while let cursor = plan.corosTraining.activityHistoryStart,
+               let range = COROSTraining.previousActivityRange(before: cursor) {
+             corosHistoryProgress = "正在補齊歷史活動"
++            try Task.checkCancellation()
+             let batch = try await COROSClient.importActivityBatch(in: range, using: connection)
++            try Task.checkCancellation()
+             guard update(reloadWidgets: false, {
+                 guard $0.corosTraining.activityHistoryStart == cursor else { return }
+                 $0.corosTraining.merge(schedule: nil, covering: batch.dates, activities: batch.records)
+@@ -167,7 +196,14 @@ import WidgetKit
+     }
+ 
+     @discardableResult func replacePlan(with replacement: Plan) -> Bool {
+-        if ready { return save { try $0.replace(with: replacement) } }
++        if ready {
++            let saved = save { try $0.replace(with: replacement) }
++            if saved {
++                syncTask?.cancel()
++                WidgetCenter.shared.reloadAllTimelines()
++            }
++            return saved
++        }
+         do {
+             _ = try localRepository().replace(with: replacement)
+             activate()
+@@ -192,15 +228,20 @@ import WidgetKit
+ #if VITADAY_HEALTHKIT
+             if hydrationChanged { healthWater.sync(next.hydration) }
+ #endif
++            let trainingChanged = next.workouts != plan.workouts || next.workoutCheckIns != plan.workoutCheckIns
++            let challengeChanged = next.challenges.last != plan.challenges.last
++            let racesChanged = next.races != plan.races
++            let goalChanged = next.weeklyGoalKM != plan.weeklyGoalKM
+             let refreshWidgets = hydrationChanged || next.hydration.presets != plan.hydration.presets ||
+                 next.hydration.dailyGoal != plan.hydration.dailyGoal
+             plan = next
+             guard reloadWidgets else { return true }
+-            if refreshWidgets {
+-                WidgetCenter.shared.reloadAllTimelines()
+-            } else {
+-                WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.widgetKind)
+-            }
++            if racesChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.raceKind) }
++            if goalChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.mileageKind) }
++            if refreshWidgets { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.hydrationWidgetKind) }
++            WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.widgetKind)
++            if trainingChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.trainingKind) }
++            if challengeChanged { WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.challengeKind) }
+             return true
+         } catch {
+             self.error = "儲存失敗：\(error.localizedDescription)"
+diff --git a/App/Views.swift b/App/Views.swift
+index c26c2ab..93efe2e 100644
+--- a/App/Views.swift
++++ b/App/Views.swift
+@@ -1,10 +1,6 @@
+ import SwiftUI
+ import UniformTypeIdentifiers
+ 
+-extension Color {
+-    static let ritualGreen = Color(red: 0.20, green: 0.40, blue: 0.31)
+-    static let ritualMint = Color(red: 0.77, green: 0.88, blue: 0.70)
+-}
+ private let weekdays = ["一","二","三","四","五","六","日"]
+ private let times = ["起床後","早餐後","午餐後","晚餐後","睡前","其他"]
+ private extension WorkoutSport {
+@@ -40,12 +36,13 @@ private struct WorkoutIcons: View {
+ }
+ struct RitualCard<Content: View>: View {
+     @ViewBuilder var content: Content
+-    var body: some View { content.padding(18).frame(maxWidth: .infinity, alignment: .leading).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24)) }
++    var body: some View { content.padding(18).frame(maxWidth: .infinity, alignment: .leading).modifier(VitaSurface()) }
+ }
+ struct MainView: View {
+     let delegate: RitualAppDelegate
+     @State private var tab = Tab.today
+     @State private var waterStack = UUID()
++    @State private var planPath: [RitualDestination] = []
+     @State private var todayStack = UUID()
+ 
+     private enum Tab: Hashable {
+@@ -61,7 +58,17 @@ struct MainView: View {
+                 .id(waterStack)
+                 .tabItem { Label("飲水", systemImage: "drop") }.tag(Tab.water)
+             NavigationStack { HistoryView() }.tabItem { Label("紀錄", systemImage: "calendar") }.tag(Tab.history)
+-            NavigationStack { PlanView() }.tabItem { Label("計畫", systemImage: "square.grid.2x2") }.tag(Tab.plan)
++            NavigationStack(path: $planPath) {
++                PlanView().navigationDestination(for: RitualDestination.self) { route in
++                    switch route {
++                    case .races: RaceListView()
++                    case .challenge: ChallengeView()
++                    case .mileage: MileageGoalView()
++                    case .health: COROSHealthView()
++                    default: EmptyView()
++                    }
++                }
++            }.tabItem { Label("計畫", systemImage: "square.grid.2x2") }.tag(Tab.plan)
+             NavigationStack { SettingsView() }.tabItem { Label("我的", systemImage: "person.crop.circle") }.tag(Tab.settings)
+         }
+         .tint(tab == .water ? .hydrationBlue : .ritualGreen)
+@@ -75,6 +82,9 @@ struct MainView: View {
+         case .today:
+             todayStack = UUID()
+             tab = .today
++        case .races, .challenge, .mileage, .health:
++            planPath = [destination]
++            tab = .plan
+         case .water:
+             waterStack = UUID()
+             tab = .water
+@@ -89,64 +99,64 @@ struct TodayView: View {
+     var body: some View {
+         let date = selectedDate ?? Date()
+         let r = store.plan.record(date)
+-        let checkIn = store.plan.workoutCheckIns[r.date]
+-        let arrangement = store.plan.workoutArrangement(on: date)
+-        let workout = arrangement.title
+-        let workoutCompleted = checkIn != nil
+-        let taken = r.entries.filter {$0.state == "taken"}.count
+-        let skipped = r.entries.filter {$0.state == "skipped"}.count
+-        let handled = taken + skipped
+-        let fraction = r.entries.isEmpty ? 0.0 : Double(handled)/Double(r.entries.count)
+-        ScrollView {
+-            VStack(alignment: .leading, spacing: 18) {
+-                DailyEncouragementView()
+-                Button {
+-                    choosingDate = true
+-                } label: {
++        ScrollViewReader { proxy in
++            ScrollView {
++                VStack(alignment: .leading, spacing: 15) {
+                     HStack {
+-                        Text(Plan.displayDate(date)).monospacedDigit().fontWeight(.semibold)
++                        Button { choosingDate = true } label: {
++                            HStack(spacing: 7) {
++                                Text(date.formatted(.dateTime.locale(Locale(identifier: "zh_Hant_TW")).month().day().weekday(.wide)))
++                                    .font(.title3.bold())
++                                Image(systemName: "chevron.down").font(.caption.bold())
++                            }.frame(minHeight: 44)
++                        }.buttonStyle(.plain)
++                        .accessibilityLabel("選擇打卡日期，\(Plan.displayDate(date))")
+                         Spacer()
+-                        Image(systemName: "calendar")
+-                    }
+-                    .padding(.vertical, 4)
+-                }
+-                .buttonStyle(.bordered)
+-                .accessibilityLabel("選擇打卡日期，\(Plan.displayDate(date))")
+-                HStack(spacing: 18) {
+-                    VStack(alignment: .leading, spacing: 10) {
+-                        HStack(spacing: 6) {
+-                            WorkoutIcons(sports: arrangement.sports)
+-                            Text(arrangement.fromCOROS ? "當日安排 · COROS" : "當日安排")
++                        if selectedDate != nil {
++                            Button("今天") { selectedDate = nil }.buttonStyle(.bordered)
++                        } else {
++                            Button { choosingDate = true } label: {
++                                Image(systemName: "calendar").frame(width: 44, height: 44)
++                            }.accessibilityLabel("開啟日曆")
+                         }
+-                        .font(.subheadline).foregroundStyle(Color.ritualMint)
+-                        Text(workout)
+-                            .font(.title.bold())
+-                            .fixedSize(horizontal: false, vertical: true)
+-                        if arrangement.canCheckIn || workoutCompleted {
+-                            if let checkIn, checkIn.title != workout {
+-                                Text("已打卡：\(checkIn.title)").font(.caption)
+-                            }
+-                            Button {
+-                                store.update { $0.setWorkoutCompleted(!workoutCompleted, on: date) }
+-                            } label: {
+-                                Label(workoutCompleted ? "已完成 · 取消打卡" : "標記運動完成",
+-                                      systemImage: workoutCompleted ? "checkmark.circle.fill" : "circle")
+-                                    .font(.subheadline.weight(.semibold))
+-                            }
+-                            .buttonStyle(.bordered)
+-                            .tint(.white)
+-                        }
+-                        Text("已服用 \(taken) ・略過 \(skipped) ・待處理 \(r.entries.count-handled)").font(.caption)
+                     }
+-                    Spacer(minLength: 0)
+-                    ZStack {
+-                        Circle().stroke(.white.opacity(0.18), lineWidth: 9)
+-                        Circle().trim(from: 0, to: fraction).stroke(Color.ritualMint, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90))
+-                        VStack(spacing: 2) { Text("\(handled)/\(r.entries.count)").font(.title2.bold().monospacedDigit()); Text("已處理").font(.caption2) }
+-                    }.frame(width: 84, height: 84).accessibilityLabel("已處理 \(handled) 項，共 \(r.entries.count) 項")
+-                }.padding(22).foregroundStyle(.white).background(Color.ritualGreen.gradient, in: RoundedRectangle(cornerRadius: 26))
+-                COROSTodayCard(date: date)
+-                TodayWorkoutWeek(date: date, plan: store.plan)
++                    TodayHero(date: date)
++                    TodayProgress(date: date, scroll: proxy, record: r)
++                    if Calendar.current.isDateInToday(date) { RaceCountdownCard() }
++                    if store.corosConnected || !store.plan.corosHealth.days.isEmpty {
++                        COROSHealthCard(date: date)
++                    }
++                    ChallengeCard(date: date).id(DailyAnchor.challenge)
++                    supplementSection(r, date: date).id(DailyAnchor.medicine)
++                    Text("本週訓練").font(.title3.bold()).accessibilityAddTraits(.isHeader)
++                    TodayWorkoutWeek(date: date, plan: store.plan)
++                    Text("圓點代表已打卡 · 點日期查看課表").font(.caption).foregroundStyle(.secondary)
++                    COROSTodayCard(date: date)
++                    RitualCard { DailyEncouragementView() }
++                }
++                .padding(.horizontal, 18).padding(.bottom, 28)
++                .frame(maxWidth: 660).frame(maxWidth: .infinity)
++            }
++        }
++        .background { VitaBackdrop() }
++        .navigationTitle("VitaDay")
++        .navigationBarTitleDisplayMode(.inline)
++        .sheet(isPresented: $choosingDate) {
++            RecordDatePicker(date: date) { chosen in
++                selectedDate = Calendar.current.isDateInToday(chosen) ? nil : chosen
++            }
++        }
++    }
++
++    private func supplementSection(_ r: DailyRecord, date: Date) -> some View {
++        let taken = r.entries.filter { $0.state == "taken" }.count
++        let skipped = r.entries.filter { $0.state == "skipped" }.count
++        return VStack(alignment: .leading, spacing: 12) {
++            Text("保健品與用藥").font(.title3.bold()).accessibilityAddTraits(.isHeader)
++            if !r.entries.isEmpty {
++                Text("已服用 \(taken) · 略過 \(skipped) · 待處理 \(r.entries.count - taken - skipped)")
++                    .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
++            }
+                 if r.entries.isEmpty { RitualCard { VStack(alignment: .leading, spacing: 7) { Label("沒有安排的保健品", systemImage: "leaf").font(.headline); Text("到「計畫」新增品項，或匯入預設範本。").font(.subheadline).foregroundStyle(.secondary) } } }
+                 ForEach(times + Set(r.entries.map{$0.item.time}).subtracting(times).sorted(), id: \.self) { time in
+                     let group = r.entries.filter {$0.item.time == time}
+@@ -157,7 +167,7 @@ struct TodayView: View {
+                                 if e.id != group.first?.id { Divider() }
+                                 HStack(alignment: .top, spacing: 12) {
+                                     Button { store.update { $0.mark(date, id: e.id, state: e.state == "taken" ? "pending" : "taken") } } label: {
+-                                        Image(systemName: e.state == "taken" ? "checkmark.circle.fill" : e.state == "skipped" ? "minus.circle.fill" : "circle").font(.system(size: 29)).foregroundStyle(e.state == "pending" ? Color.secondary : Color.ritualGreen)
++                                        Image(systemName: e.state == "taken" ? "checkmark.circle.fill" : e.state == "skipped" ? "minus.circle.fill" : "circle").font(.system(size: 25)).frame(width: 44, height: 44).foregroundStyle(e.state == "pending" ? Color.secondary : Color.ritualGreen)
+                                     }.buttonStyle(.plain).accessibilityLabel(e.state == "taken" ? "取消\(e.item.name)打卡" : "打卡\(e.item.name)")
+                                     VStack(alignment: .leading, spacing: 4) {
+                                         Text(e.item.name).font(.headline).strikethrough(e.state == "taken")
+@@ -171,15 +181,6 @@ struct TodayView: View {
+                         }
+                     } }
+                 }
+-            }.padding(20)
+-        }
+-        .background(Color.ritualGreen.opacity(0.05))
+-        .navigationTitle("VitaDay")
+-        .navigationBarTitleDisplayMode(.inline)
+-        .sheet(isPresented: $choosingDate) {
+-            RecordDatePicker(date: date) { chosen in
+-                selectedDate = Calendar.current.isDateInToday(chosen) ? nil : chosen
+-            }
+         }
+     }
+ }
+@@ -210,17 +211,17 @@ private struct TodayWorkoutWeek: View {
+                 } label: {
+                     VStack(spacing: 5) {
+                         Text(weekday)
+-                            .font(.headline)
++                            .font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.6)
++                        Text(day, format: .dateTime.day())
++                            .font(.headline.monospacedDigit())
+                             .lineLimit(1)
+                             .minimumScaleFactor(0.5)
+                         if !dynamicTypeSize.isAccessibilitySize {
+                             Image(systemName: (arrangement.sports.first ?? .other).symbol)
+                                 .font(.caption)
+-                            Text(arrangement.title)
+-                                .font(.caption2)
+-                                .lineLimit(2, reservesSpace: true)
+-                                .multilineTextAlignment(.center)
+                         }
++                        Circle().fill(plan.workoutCheckIns[Plan.key(day)] != nil ? accent : Color.clear)
++                            .frame(width: 5, height: 5)
+                     }
+                     .padding(.horizontal, 2)
+                     .padding(.vertical, 8)
+@@ -232,6 +233,7 @@ private struct TodayWorkoutWeek: View {
+                 }
+                 .buttonStyle(.plain)
+                 .accessibilityLabel("星期\(weekday)，\(arrangement.title)")
++                .accessibilityValue(plan.workoutCheckIns[Plan.key(day)] != nil ? "已打卡" : "")
+                 .accessibilityHint("查看完整課表")
+                 .accessibilityAddTraits(selected ? .isSelected : [])
+             }
+@@ -278,7 +280,7 @@ private struct TodayWorkoutSchedule: View {
+                 .frame(maxWidth: .infinity, alignment: .leading)
+                 .padding(20)
+             }
+-            .background(Color.ritualGreen.opacity(0.05))
++            .background { VitaBackdrop() }
+             .navigationTitle("星期\(weekday)課表")
+             .navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+@@ -348,6 +350,17 @@ struct PlanView: View {
+ 
+     var body: some View {
+         List {
++            Section {
++                NavigationLink(value: RitualDestination.mileage) {
++                    VitaMenuRow(title: "跑量與每週目標", detail: "COROS 距離與運動月曆", symbol: "chart.bar.fill", tint: .ritualGreen)
++                }
++                NavigationLink(value: RitualDestination.races) {
++                    VitaMenuRow(title: "賽事倒數", detail: "完賽目標、分段配速與裝備", symbol: "flag.checkered", tint: .vitaCoral)
++                }
++                NavigationLink(value: RitualDestination.challenge) {
++                    VitaMenuRow(title: "Operation 66", detail: "自律任務與歷次挑戰", symbol: "checkmark.seal.fill", tint: .vitaPurple)
++                }
++            }
+             Section {
+                 ForEach(Plan.weekDates(containing: Date()), id: \.self) { date in
+                     let index = Plan.weekday(date)
+@@ -389,6 +402,7 @@ struct PlanView: View {
+                 }
+             }
+         }
++        .vitaPage()
+         .navigationTitle("我的計畫")
+         .toolbar {
+             Button {
+@@ -589,7 +603,7 @@ struct EditSupplement: View {
+     var body: some View {
+         NavigationStack { Form {
+             Section("基本資訊") { TextField("名稱", text: $item.name); TextField("品牌", text: $item.brand); TextField("單次劑量", text: $item.dose); Picker("分類", selection: $item.category) { ForEach(store.plan.categories,id: \.self) { Text($0).tag($0) } } }
+-            Section("服用排程") { Picker("服用時段", selection: $item.time) { ForEach(times,id: \.self) { Text($0).tag($0) } }; HStack(spacing: 4) { ForEach(0..<7) { i in Button { if item.days.contains(i) { item.days.removeAll{$0 == i} } else { item.days.append(i); item.days.sort() } } label: { Text(weekdays[i]).font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical,10).foregroundStyle(item.days.contains(i) ? .white : .primary).background(item.days.contains(i) ? Color.ritualGreen : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityAddTraits(item.days.contains(i) ? [.isSelected] : []) } }; Toggle("選擇性補充（可略過）", isOn: $item.optional); Toggle("啟用", isOn: $item.enabled) }
++            Section("服用排程") { Picker("服用時段", selection: $item.time) { ForEach(times,id: \.self) { Text($0).tag($0) } }; HStack(spacing: 4) { ForEach(0..<7) { i in Button { if item.days.contains(i) { item.days.removeAll{$0 == i} } else { item.days.append(i); item.days.sort() } } label: { Text(weekdays[i]).font(.subheadline.bold()).frame(maxWidth: .infinity).padding(.vertical,10).foregroundStyle(item.days.contains(i) ? .white : .primary).background(item.days.contains(i) ? Color.vitaPine : Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10)) }.buttonStyle(.plain).accessibilityAddTraits(item.days.contains(i) ? [.isSelected] : []) } }; Toggle("選擇性補充（可略過）", isOn: $item.optional); Toggle("啟用", isOn: $item.enabled) }
+             Section("備註") { TextField("注意事項", text: $item.note, axis: .vertical).lineLimit(3...8) }
+         }.navigationTitle("保健品設定").toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("儲存") { item.name = item.name.trimmingCharacters(in: .whitespacesAndNewlines); if store.update({ p in if let i = p.supplements.firstIndex(where: {$0.id == item.id}) { p.supplements[i] = item } else { p.supplements.append(item) }; p.refreshToday() }) { dismiss() } }.disabled(item.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || item.days.isEmpty) } } }
+     }
+@@ -627,17 +641,17 @@ struct SettingsView: View {
+                 NavigationLink {
+                     HealthReportsView()
+                 } label: {
+-                    Label("健康報告", systemImage: "heart.text.square")
++                    VitaMenuRow(title: "健康報告", detail: "年度檢查與參考值", symbol: "heart.text.square.fill", tint: .ritualGreen)
+                 }
+                 NavigationLink {
+                     InBodyReportsView()
+                 } label: {
+-                    Label("InBody", systemImage: "figure.stand")
++                    VitaMenuRow(title: "InBody", detail: "身體組成與量測比較", symbol: "figure.stand", tint: .vitaPurple)
+                 }
+                 NavigationLink {
+                     COROSTrainingView()
+                 } label: {
+-                    Label("COROS 訓練", systemImage: "figure.run")
++                    VitaMenuRow(title: "COROS 訓練", detail: store.corosConnected ? "已連結 · 查看最近同步" : "連結帳號與課表", symbol: "figure.run", tint: .vitaCoral)
+                 }
+             }
+             Section("本機資料") {
+@@ -649,7 +663,7 @@ struct SettingsView: View {
+                 Button { do { doc = ExportFile(data: try store.exportJSON()); type = .json; exporting = true } catch { store.error = error.localizedDescription } } label: { Label("匯出完整 JSON 備份", systemImage: "square.and.arrow.up") }
+                 Button { doc = ExportFile(data: Data(store.plan.csv().utf8)); type = .commaSeparatedText; exporting = true } label: { Label("匯出用藥 CSV 紀錄", systemImage: "tablecells") }
+                 Button { importing = true } label: { Label("匯入 JSON 備份", systemImage: "square.and.arrow.down") }
+-                Text("完整 JSON 備份包含計畫、打卡、提醒設定、健康報告、InBody 與身高體重紀錄。").font(.footnote).foregroundStyle(.secondary)
++                Text("完整備份包含用藥、飲水、賽事、挑戰與 COROS、健檢及 InBody 等個人資料，請妥善保管。").font(.footnote).foregroundStyle(.secondary)
+             }
+             Section("關於") {
+                 Text("VitaDay")
+@@ -659,7 +673,7 @@ struct SettingsView: View {
+                 LabeledContent("作者", value: "Jescal Lin 與 GPT-6.2")
+                 Text("本工具僅用於個人紀錄，內建範本不是醫療處方。").font(.footnote).foregroundStyle(.secondary)
+             }
+-        }.navigationTitle("我的")
++        }.vitaPage().navigationTitle("我的")
+         .fileExporter(isPresented: $exporting, document: doc, contentType: type, defaultFilename: "VitaDay-\(Plan.key(Date()))") { result in if case .failure(let error) = result { store.error = error.localizedDescription } }
+         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+             do { let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; pendingImport = try PlanRepository.decode(Data(contentsOf: url)); showImport = true } catch { store.error = "匯入失敗：\(error.localizedDescription)" }
+diff --git a/Shared/COROSHealth.swift b/Shared/COROSHealth.swift
+new file mode 100644
+index 0000000..3b839aa
+--- /dev/null
++++ b/Shared/COROSHealth.swift
+@@ -0,0 +1,133 @@
++import Foundation
++
++struct COROSHealth: Codable {
++    typealias Fields = [String: String]
++    var days: [String: Fields] = [:]
++    var current: Fields = [:]
++    var updated: [String: Date] = [:]
++
++    var isValid: Bool {
++        days.allSatisfy { Plan.isDateKey($0.key) && Self.valid($0.value) } && Self.valid(current)
++    }
++
++    private static func valid(_ fields: Fields) -> Bool {
++        fields.allSatisfy { !$0.key.isEmpty && $0.key.count < 100 && !$0.value.isEmpty && $0.value.count <= 250 }
++    }
++
++    mutating func merge(_ batch: Self) {
++        for (date, fields) in batch.days { days[date, default: [:]].merge(fields) { _, new in new } }
++        // Clear obsolete snapshot fields only for sources that actually refreshed.
++        for source in [Source.daily, .recovery, .fitness] where batch.updated[source.rawValue] != nil {
++            current = current.filter { key, _ in Self.snapshotSource(key) != source }
++        }
++        current.merge(batch.current) { _, new in new }
++        updated.merge(batch.updated) { _, new in new }
++    }
++
++    private static func snapshotSource(_ key: String) -> Source {
++        if ["Resting HR (current)", "HRV Baseline"].contains(key) { return .daily }
++        if ["Recovery", "Level", "Estimated Full Recovery"].contains(key) { return .recovery }
++        return .fitness
++    }
++
++    static func number(_ value: String?) -> Double? {
++        guard let text = value?.replacingOccurrences(of: ",", with: ""),
++              let range = text.range(of: #"\d+(?:\.\d+)?"#, options: .regularExpression),
++              let number = Double(text[range]), number.isFinite else { return nil }
++        return number
++    }
++
++    enum Source: String, CaseIterable {
++        case hrv = "夜間 HRV", daily = "每日健康", fitness = "跑步能力"
++        case recovery = "目前恢復", load = "訓練負荷", history = "恢復紀錄", weight = "體重"
++    }
++
++    static func unwrapped(_ text: String) -> String {
++        guard text.first(where: { !$0.isWhitespace }) == "\"" else { return text }
++        return (try? JSONDecoder().decode(String.self, from: Data(text.utf8))) ?? text
++    }
++
++    static func parse(_ text: String, source: Source, now: Date) -> Self? {
++        var result = Self()
++        var date: String?
++        var assessment = false
++        let lines = unwrapped(text).components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
++        func put(_ field: String, _ raw: String, at key: String?) {
++            let value = raw.trimmingCharacters(in: .whitespaces)
++            guard !value.isEmpty, value.count <= 250, !["No data", "N/A", "-", "--"].contains(value) else { return }
++            if let key { result.days[key, default: [:]][field] = value }
++            else { result.current[field] = value }
++        }
++        for line in lines where !line.isEmpty {
++            if source == .hrv {
++                if line.hasPrefix("Sleep HRV Time Series") { break }
++                if line.hasPrefix("HRV Assessment") { assessment = true; continue }
++                if !assessment { continue }
++            }
++            if source == .daily && line.hasPrefix("--- ") {
++                let digits = line.filter(\.isNumber)
++                date = nil
++                if digits.count == 8 {
++                    let key = "\(digits.prefix(4))-\(digits.dropFirst(4).prefix(2))-\(digits.suffix(2))"
++                    if Plan.isDateKey(key) { date = key }
++                }
++                continue
++            }
++            if line.count >= 10, line.dropFirst(4).first == "-", Plan.isDateKey(String(line.prefix(10))) {
++                date = String(line.prefix(10))
++                let tail = String(line.dropFirst(10)).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
++                if source == .history { put("Recovery", tail, at: date) }
++                if source == .weight, let kg = Double(tail), kg.isFinite, kg > 0 { put("Weight", "\(kg) kg", at: date) }
++                continue
++            }
++            if source == .daily, let date, line.hasPrefix("Heart Rate:") || line.hasPrefix("Sleep HR:") {
++                let prefix = line.hasPrefix("Sleep HR:") ? "Sleep HR" : "HR"
++                for part in line.split(separator: "|") {
++                    let tokens = part.split(separator: " ")
++                    for label in ["Avg", "Min", "Max"] {
++                        if let i = tokens.firstIndex(of: Substring(label)), i + 1 < tokens.count,
++                           let n = Int(tokens[i + 1]), n > 0 { put("\(prefix) \(label)", "\(n) bpm", at: date) }
++                    }
++                }
++                continue
++            }
++            for piece in line.components(separatedBy: " | ") {
++                guard let colon = piece.firstIndex(of: ":") else { continue }
++                let name = piece[..<colon].trimmingCharacters(in: .whitespaces)
++                let value = piece[piece.index(after: colon)...].trimmingCharacters(in: .whitespaces)
++                switch source {
++                case .hrv:
++                    guard let date else { continue }
++                    if name == "HRV Avg" {
++                        let parts = value.components(separatedBy: " — ")
++                        if let n = number(parts.first), n > 0, parts[0].contains("ms") {
++                            put(name, parts[0], at: date)
++                            if parts.count > 1 { put("Evaluation", parts[1], at: date) }
++                        }
++                    } else if ["Normal Range", "Baseline"].contains(name) { put(name, value, at: date) }
++                case .daily:
++                    if ["Resting HR (current)", "HRV Baseline"].contains(name) { put(name, value, at: nil) }
++                    else if let date, ["Steps","Calories","Exercise","Average Stress","Relaxed","Low","Medium","High",
++                                       "Test RHR","Total","Deep","Light","REM","Awake"].contains(name) {
++                        put(name, value, at: date)
++                    }
++                case .load:
++                    if let date, ["Comment","Short-Term Load","Long-Term Load","Load Ratio"].contains(name) {
++                        put(name, value, at: date)
++                    }
++                case .fitness, .recovery:
++                    let known = ["Recovery","Level","Estimated Full Recovery","Running Level","Threshold Pace",
++                                 "Threshold HR","Threshold Heart Rate","VO2max","VO₂max"]
++                    if known.contains(name) || (name.count < 100 && name.hasSuffix(" Prediction")) {
++                        put(name, value, at: nil)
++                    }
++                default: break
++                }
++            }
++        }
++        guard !result.days.isEmpty || !result.current.isEmpty || lines.first?.hasPrefix("No ") == true ||
++              (source == .hrv && assessment && lines.contains("No data")) else { return nil }
++        result.updated[source.rawValue] = now
++        return result
++    }
++}
+diff --git a/Shared/CheckInIntents.swift b/Shared/CheckInIntents.swift
+index 92c037a..7602d47 100644
+--- a/Shared/CheckInIntents.swift
++++ b/Shared/CheckInIntents.swift
+@@ -51,3 +51,48 @@ struct TakeSupplementIntent: AppIntent {
+         return .result()
+     }
+ }
++
++struct FinishHabitIntent: AppIntent {
++    static let title: LocalizedStringResource = "完成自律任務"
++    static let isDiscoverable = false
++    @Parameter(title: "挑戰") var roundID: String
++    @Parameter(title: "任務") var index: Int
++    @Parameter(title: "日期") var dateKey: String
++
++    init() {}
++    init(round: UUID, task: Int, date: Date) {
++        roundID = round.uuidString
++        index = task
++        dateKey = Plan.key(date)
++    }
++
++    func perform() async throws -> some IntentResult {
++        guard let id = UUID(uuidString: roundID) else { return .result() }
++        try PlanRepository.widget().update {
++            $0.finishTask(round: id, index: index, key: dateKey, now: Date())
++        }
++        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.challengeKind)
++        return .result()
++    }
++}
++
++struct FinishTrainingIntent: AppIntent {
++    static let title: LocalizedStringResource = "完成今日運動"
++    static let isDiscoverable = false
++    @Parameter(title: "課表") var workout: String
++    @Parameter(title: "日期") var dateKey: String
++
++    init() {}
++    init(workout: String, date: Date) {
++        self.workout = workout
++        dateKey = Plan.key(date)
++    }
++
++    func perform() async throws -> some IntentResult {
++        try PlanRepository.widget().update {
++            $0.finishTraining(key: dateKey, title: workout, now: Date())
++        }
++        WidgetCenter.shared.reloadTimelines(ofKind: PlanRepository.trainingKind)
++        return .result()
++    }
++}
+diff --git a/Shared/Operation66.swift b/Shared/Operation66.swift
+new file mode 100644
+index 0000000..8fc33d3
+--- /dev/null
++++ b/Shared/Operation66.swift
+@@ -0,0 +1,68 @@
++import Foundation
++
++struct Operation66: Codable, Identifiable, Equatable {
++    static let duration = 66
++    static let defaults = [
++        "起床後喝一杯水", "起床後 1 小時不滑手機", "運動 45 分鐘或按課表休息",
++        "閱讀 10 頁", "寫下今天的心得", "睡前 1 小時不滑手機"
++    ]
++
++    let id: UUID
++    let start: String
++    let tasks: [String]
++    // Task positions are stable throughout each round. Days are numbered 1...66.
++    private(set) var checks: [Int: Set<Int>] = [:]
++
++    init(start: Date, tasks: [String]) {
++        id = UUID()
++        self.start = Plan.key(start)
++        self.tasks = tasks.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
++    }
++
++    var isValid: Bool {
++        guard Plan.isDateKey(start), (1...12).contains(tasks.count),
++              Set(tasks).count == tasks.count,
++              tasks.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 60 })
++        else { return false }
++        return checks.allSatisfy { day, values in
++            (1...Self.duration).contains(day) && !values.isEmpty && values.isSubset(of: tasks.indices)
++        }
++    }
++
++    func day(on date: Date) -> Int {
++        guard let first = Plan.date(forKey: start) else { return 0 }
++        let calendar = Calendar(identifier: .gregorian)
++        return (calendar.dateComponents([.day], from: calendar.startOfDay(for: first),
++                                         to: calendar.startOfDay(for: date)).day ?? -1) + 1
++    }
++
++    func date(for day: Int) -> Date? {
++        guard let first = Plan.date(forKey: start) else { return nil }
++        return Calendar(identifier: .gregorian).date(byAdding: .day, value: day - 1, to: first)
++    }
++
++    mutating func toggle(_ index: Int, day: Int, now: Date = Date()) {
++        guard tasks.indices.contains(index), (1...Self.duration).contains(day),
++              day <= self.day(on: now) else { return }
++        if !checks[day, default: []].insert(index).inserted {
++            checks[day]?.remove(index)
++            if checks[day]?.isEmpty == true { checks.removeValue(forKey: day) }
++        }
++    }
++
++    func complete(_ day: Int) -> Bool { checks[day]?.count == tasks.count }
++
++    func stats(through today: Int) -> (total: Int, streak: Int, best: Int) {
++        var total = 0, streak = 0, best = 0
++        for day in 1...Self.duration where day <= today {
++            if complete(day) {
++                total += 1
++                streak += 1
++                best = max(best, streak)
++            } else if day < today {
++                streak = 0
++            }
++        }
++        return (total, streak, best)
++    }
++}
+diff --git a/Shared/PlanRepository.swift b/Shared/PlanRepository.swift
+index 7e42b4c..ff416ad 100644
+--- a/Shared/PlanRepository.swift
++++ b/Shared/PlanRepository.swift
+@@ -1,6 +1,12 @@
+-import Darwin
+ import Foundation
++#if canImport(Darwin)
++import Darwin
++#else
++import Glibc
++#endif
++#if canImport(OSLog)
+ import OSLog
++#endif
+ 
+ enum PlanRepositoryError: LocalizedError {
+     case sharedContainerUnavailable
+@@ -21,15 +27,27 @@ enum PlanRepositoryError: LocalizedError {
+ }
+ 
+ struct PlanRepository {
++    static let healthKind = "VitaDayCOROSHealth"
++    static let raceKind = "VitaDayRace"
++    static let trainingKind = "VitaDayTraining"
++    static let challengeKind = "VitaDayChallenge"
++    static let mileageKind = "VitaDayMileage"
+     static let widgetKind = "DailyRitualCheckIn"
+     static let hydrationWidgetKind = "VitaDayHydration"
+     private static let storagePath = "DailyRitual/Local"
++    #if canImport(OSLog)
+     private static let logger = Logger(subsystem: "com.dailyritual.personal", category: "PlanBackups")
++    #endif
+     private let directory: URL
+     private var legacyFile: URL? = nil
+     private var file: URL { directory.appendingPathComponent("plan.json") }
+     private var backups: PlanBackups { PlanBackups(directory: directory.appendingPathComponent("Backups", isDirectory: true)) }
+ 
++    init(directory: URL) {
++        self.directory = directory
++    }
++
++    #if os(iOS)
+     static func app() throws -> Self {
+         let support = try FileManager.default.url(
+             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+@@ -72,14 +90,20 @@ struct PlanRepository {
+         value.utf8.count == 10 && value.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) }
+     }
+ 
++    #endif
++
+     func openForApp() throws -> Plan {
+         let manager = FileManager.default
++        #if os(iOS)
+         var folder = directory
+         try manager.createDirectory(at: folder, withIntermediateDirectories: true,
+                                     attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+         var properties = URLResourceValues()
+         properties.isExcludedFromBackup = true
+         try folder.setResourceValues(properties)
++        #else
++        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
++        #endif
+ 
+         return try withLock {
+             if let data = try readData(file) {
+@@ -153,7 +177,11 @@ struct PlanRepository {
+     }
+ 
+     private func commit(_ data: Data) throws {
++        #if os(iOS)
+         try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
++        #else
++        try data.write(to: file, options: .atomic)
++        #endif
+         recordBackup(data)
+     }
+ 
+@@ -162,7 +190,9 @@ struct PlanRepository {
+             try backups.record(data)
+         } catch {
+             // The live plan was saved successfully. Retry the backup on the next save or app launch.
++            #if canImport(OSLog)
+             Self.logger.error("Could not save the JSON backup: \(error.localizedDescription, privacy: .private)")
++            #endif
+         }
+     }
+ 
+diff --git a/Shared/RunningRace.swift b/Shared/RunningRace.swift
+new file mode 100644
+index 0000000..ab3ba26
+--- /dev/null
++++ b/Shared/RunningRace.swift
+@@ -0,0 +1,81 @@
++import Foundation
++
++struct RunningRace: Codable, Identifiable, Equatable {
++    enum Distance: String, Codable, CaseIterable {
++        case marathon = "全馬", half = "半馬", ten = "10K", five = "5K", other = "其他"
++    }
++
++    var id = UUID()
++    var name: String
++    var day: String
++    var distance: Distance
++    var goalMinutes: Int?
++    var packed: Set<String>?
++    static let gear = ["號碼布與晶片", "跑鞋與襪子", "比賽服裝", "手錶充電", "補給與水", "交通與寄物"]
++
++    var isValid: Bool {
++        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && Plan.isDateKey(day) &&
++        (goalMinutes.map { (1...1439).contains($0) } ?? true)
++    }
++
++    func daysLeft(from now: Date) -> Int? {
++        guard let raceDate = Plan.date(forKey: day) else { return nil }
++        let calendar = Calendar(identifier: .gregorian)
++        return calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
++                                       to: calendar.startOfDay(for: raceDate)).day
++    }
++
++    func countdown(from now: Date) -> String {
++        guard let days = daysLeft(from: now) else { return "日期無效" }
++        if days < 0 { return "已結束" }
++        return days == 0 ? "今天開跑" : "倒數 \(days) 天"
++    }
++
++    static func earlier(_ a: Self, _ b: Self) -> Bool {
++        (a.day, a.name, a.id.uuidString) < (b.day, b.name, b.id.uuidString)
++    }
++}
++
++extension Plan {
++    func nextRace(on now: Date) -> RunningRace? {
++        let today = Self.key(now)
++        return races.lazy.filter { $0.day >= today }.min(by: RunningRace.earlier)
++    }
++
++    mutating func saveRace(_ race: RunningRace) {
++        guard race.isValid else { return }
++        if let index = races.firstIndex(where: { $0.id == race.id }) {
++            races[index] = race
++        } else {
++            races.append(race)
++        }
++    }
++}
++
++extension RunningRace {
++    var kilometers: Double? {
++        switch distance {
++        case .marathon: return 42.195
++        case .half: return 21.0975
++        case .ten: return 10
++        case .five: return 5
++        case .other: return nil
++        }
++    }
++
++    var targetPace: String? {
++        guard let goalMinutes, let kilometers else { return nil }
++        let seconds = Int((Double(goalMinutes * 60) / kilometers).rounded())
++        return String(format: "%d:%02d /km", seconds / 60, seconds % 60)
++    }
++
++    var splits: [(label: String, time: String)] {
++        guard let goalMinutes, let kilometers else { return [] }
++        let markers = Array(stride(from: 5.0, to: kilometers, by: 5.0)) + [kilometers]
++        return markers.map { km in
++            let seconds = Int((Double(goalMinutes * 60) * km / kilometers).rounded())
++            let label = km == kilometers ? "終點" : "\(Int(km)) km"
++            return (label, String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
++        }
++    }
++}
+diff --git a/Shared/VitaStyle.swift b/Shared/VitaStyle.swift
+new file mode 100644
+index 0000000..eab660a
+--- /dev/null
++++ b/Shared/VitaStyle.swift
+@@ -0,0 +1,108 @@
++#if canImport(SwiftUI)
++import SwiftUI
++import UIKit
++
++extension Color {
++    static let vitaInk = Color(red: 0.045, green: 0.18, blue: 0.20)
++    static let vitaLime = Color(red: 0.81, green: 0.96, blue: 0.56)
++    static let vitaPine = Color(red: 0.035, green: 0.36, blue: 0.30)
++    static let ritualMint = Color(red: 0.76, green: 0.93, blue: 0.83)
++    static let ritualGreen = adaptive(0x096650, 0x8EE4BC)
++    static let hydrationBlue = adaptive(0x126299, 0x7ACDFF)
++    static let vitaCoral = adaptive(0xB64229, 0xFFA187)
++    static let vitaPurple = adaptive(0x6853A3, 0xC7B3FF)
++    static let vitaPaper = adaptive(0xF2F6F4, 0x0B1618)
++    static let vitaSurface = adaptive(0xFFFFFF, 0x152529)
++
++    private static func adaptive(_ day: Int, _ night: Int) -> Color {
++        Color(uiColor: UIColor { traits in
++            let hex = traits.userInterfaceStyle == .dark ? night : day
++            return UIColor(red: CGFloat(hex >> 16) / 255, green: CGFloat(hex >> 8 & 255) / 255,
++                           blue: CGFloat(hex & 255) / 255, alpha: 1)
++        })
++    }
++}
++
++struct VitaBackdrop: View {
++    var tint: Color = .ritualGreen
++    var body: some View {
++        LinearGradient(colors: [tint.opacity(0.09), .clear], startPoint: .topLeading, endPoint: .center)
++            .background(Color.vitaPaper).ignoresSafeArea()
++    }
++}
++
++struct VitaSurface: ViewModifier {
++    var radius: CGFloat = 22
++    func body(content: Content) -> some View {
++        content.background(Color.vitaSurface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
++            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(Color.primary.opacity(0.055)) }
++            .shadow(color: Color.vitaInk.opacity(0.045), radius: 9, y: 4)
++    }
++}
++
++struct VitaGlyph: View {
++    let symbol: String
++    let tint: Color
++    var body: some View {
++        Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
++            .foregroundStyle(tint).frame(width: 34, height: 34)
++            .background(tint.opacity(0.115), in: RoundedRectangle(cornerRadius: 11))
++            .accessibilityHidden(true)
++    }
++}
++
++struct VitaRing: View {
++    let fraction: Double
++    let symbol: String
++    let tint: Color
++    var size: CGFloat = 44
++    @Environment(\.accessibilityReduceMotion) private var reduceMotion
++    var body: some View {
++        ZStack {
++            Circle().stroke(tint.opacity(0.14), lineWidth: size * 0.105)
++            Circle().trim(from: 0, to: min(1, max(0, fraction)))
++                .stroke(tint, style: StrokeStyle(lineWidth: size * 0.105, lineCap: .round))
++                .rotationEffect(.degrees(-90))
++                .animation(reduceMotion ? nil : .easeOut(duration: 0.32), value: fraction)
++            Image(systemName: fraction >= 1 ? "checkmark" : symbol)
++                .font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(tint)
++        }.frame(width: size, height: size).padding(size * 0.06).accessibilityHidden(true)
++    }
++}
++
++// Draw at the actual card size to keep the illustration crisp in light and dark mode.
++struct VitaLandscape: View {
++    var water = false
++    var body: some View {
++        Canvas { context, size in
++            let w = size.width, h = size.height
++            let sun = min(w * 0.16, h * 0.34)
++            let center = CGPoint(x: w * 0.83, y: h * 0.34)
++            if !water {
++                for scale: CGFloat in [1.8, 1.36, 1] {
++                    let d = sun * scale
++                    let rect = CGRect(x: center.x - d/2, y: center.y - d/2, width: d, height: d)
++                    context.fill(Path(ellipseIn: rect), with: .color(Color.vitaLime.opacity(scale == 1 ? 0.97 : 0.12)))
++                }
++            }
++            for i in 0..<4 {
++                let offset = CGFloat(i) * h * 0.115
++                var path = Path()
++                path.move(to: CGPoint(x: 0, y: h * 0.8 + offset))
++                path.addCurve(to: CGPoint(x: w, y: h * 0.34 + offset),
++                              control1: CGPoint(x: w * 0.44, y: h * (i % 2 == 0 ? 0.92 : 0.48) + offset),
++                              control2: CGPoint(x: w * 0.68, y: h * (i % 2 == 0 ? 0.20 : 0.94) + offset))
++                let color = water ? Color.cyan : Color.mint
++                context.stroke(path, with: .color(color.opacity(0.35)), lineWidth: 1)
++                path.addLine(to: CGPoint(x: w, y: h * 1.4))
++                path.addLine(to: CGPoint(x: 0, y: h * 1.4))
++                path.closeSubpath()
++                context.fill(path, with: .color(color.opacity(0.11)))
++            }
++        }
++        .mask(LinearGradient(colors: [.clear, .white], startPoint: UnitPoint(x: 0.28, y: 0.5), endPoint: .trailing))
++        .background(LinearGradient(colors: water ? [Color(red: 0.04, green: 0.18, blue: 0.37), Color(red: 0.03, green: 0.4, blue: 0.56)] : [.vitaInk, .vitaPine], startPoint: .leading, endPoint: .trailing))
++        .accessibilityHidden(true).allowsHitTesting(false)
++    }
++}
++#endif
+diff --git a/Shared/WellnessRecords.swift b/Shared/WellnessRecords.swift
+index 16fa2e1..89020b2 100644
+--- a/Shared/WellnessRecords.swift
++++ b/Shared/WellnessRecords.swift
+@@ -144,11 +144,9 @@ struct COROSTraining: Codable {
+         }
+     }
+ 
+-    func sleepForTodayPage(on date: Date, today: Date = Date()) -> COROSSleep? {
+-        let calendar = Calendar(identifier: .gregorian)
+-        let offset = calendar.isDate(date, inSameDayAs: today) ? 0 : -1
+-        guard let sleepDate = calendar.date(byAdding: .day, value: offset, to: date) else { return nil }
+-        let key = Plan.key(sleepDate)
++    func sleepForTodayPage(on date: Date) -> COROSSleep? {
++        // COROS uses the wake-up day for both sleep and overnight HRV.
++        let key = Plan.key(date)
+         return sleep.first { $0.date == key }
+     }
+ 
+@@ -318,3 +316,39 @@ struct WellnessSummary {
+         return Int((Double(values.reduce(0, +)) / Double(values.count)).rounded())
+     }
+ }
++
++struct MileageSummary {
++    let week: Double
++    let month: Double
++    let target: Int?
++
++    init(plan: Plan, date: Date) {
++        let calendar = RunningMileage.calendar
++        let mileage = RunningMileage(activities: plan.corosTraining.completed)
++        week = calendar.dateInterval(of: .weekOfYear, for: date).map { mileage.distance(in: $0) } ?? 0
++        month = calendar.dateInterval(of: .month, for: date).map { mileage.distance(in: $0) } ?? 0
++        target = plan.weeklyGoalKM
++    }
++
++    var goalText: String {
++        guard let target else { return "設定每週目標" }
++        let remaining = Double(target) - week
++        return remaining <= 0 ? "本週已達標" : String(format: "還差 %.1f km", ceil(remaining * 10) / 10)
++    }
++}
++
++extension Plan {
++    // Widget actions can arrive twice or after the recorded day has changed.
++    mutating func finishTask(round: UUID, index: Int, key: String, now: Date) {
++        guard Self.key(now) == key, let last = challenges.indices.last,
++              challenges[last].id == round else { return }
++        let day = challenges[last].day(on: now)
++        guard challenges[last].checks[day]?.contains(index) != true else { return }
++        challenges[last].toggle(index, day: day, now: now)
++    }
++
++    mutating func finishTraining(key: String, title: String, now: Date) {
++        guard Self.key(now) == key, workoutArrangement(on: now).title == title else { return }
++        setWorkoutCompleted(true, on: now, now: now)
++    }
++}
+diff --git a/Widget/CheckInWidget.swift b/Widget/CheckInWidget.swift
+index cc8d264..3e7c8d6 100644
+--- a/Widget/CheckInWidget.swift
++++ b/Widget/CheckInWidget.swift
+@@ -1,11 +1,11 @@
+ import SwiftUI
+ import WidgetKit
+ 
+-private enum WidgetAvailability {
++enum WidgetAvailability {
+     case available, setupRequired, quickLinks, unavailable
+ }
+ 
+-private struct CheckInWidgetEntry: TimelineEntry {
++struct CheckInWidgetEntry: TimelineEntry {
+     let date: Date
+     let availability: WidgetAvailability
+     var drinks: [DrinkPreset] = []
+@@ -13,9 +13,39 @@ private struct CheckInWidgetEntry: TimelineEntry {
+     var dailyGoal = Hydration.defaultDailyGoal
+     var pending: [CheckEntry] = []
+ 
+-    init(date: Date, plan: Plan) {
++    var health: COROSHealth.Fields = [:]
++    var race: RunningRace?
++    var challenge: Operation66?
++    var training: WorkoutArrangement?
++    var finished = false
++    var tomorrow: String?
++    var mileage: MileageSummary?
++
++    init(date: Date, plan: Plan, feature: TrainingFeature?) {
+         self.date = date
+         availability = .available
++        switch feature {
++        case .health:
++            health = plan.corosHealth.days[Plan.key(date)] ?? [:]
++            return
++        case .race:
++            race = plan.nextRace(on: date)
++            return
++        case .challenge:
++            challenge = plan.challenges.last
++            return
++        case .training:
++            training = plan.workoutArrangement(on: date)
++            finished = plan.workoutCheckIns[Plan.key(date)] != nil
++            if let next = Calendar.current.date(byAdding: .day, value: 1, to: date) {
++                tomorrow = plan.workoutArrangement(on: next).title
++            }
++            return
++        case .mileage:
++            mileage = MileageSummary(plan: plan, date: date)
++            return
++        case nil: break
++        }
+         drinks = plan.hydration.presets
+         volume = plan.hydration.total(on: date)
+         dailyGoal = plan.hydration.dailyGoal
+@@ -28,14 +58,21 @@ private struct CheckInWidgetEntry: TimelineEntry {
+     }
+ }
+ 
+-private struct CheckInTimeline: TimelineProvider {
++struct CheckInTimeline: TimelineProvider {
++    var feature: TrainingFeature? = nil
+     func placeholder(in context: Context) -> CheckInWidgetEntry {
+         guard (try? PlanRepository.widget()) != nil else {
+             return CheckInWidgetEntry(date: Date(), availability: .quickLinks)
+         }
+         var demo = Plan()
+         demo.supplements = [Supplement(name: "維生素 C", dose: "1 顆")]
+-        return CheckInWidgetEntry(date: Date(), plan: demo)
++        let now = Date()
++        demo.challenges = [Operation66(start: now, tasks: Operation66.defaults)]
++        demo.workouts = Array(repeating: "輕鬆跑 30 分鐘", count: 7)
++        demo.corosHealth.days[Plan.key(now)] = ["HRV Avg":"52 ms", "Test RHR":"55 bpm", "Recovery":"84 %"]
++        demo.weeklyGoalKM = 30
++        demo.races = [RunningRace(name: "城市半馬", day: Plan.key(now.addingTimeInterval(14 * 86400)), distance: .half)]
++        return CheckInWidgetEntry(date: now, plan: demo, feature: feature)
+     }
+ 
+     func getSnapshot(in context: Context, completion: @escaping (CheckInWidgetEntry) -> Void) {
+@@ -57,8 +94,8 @@ private struct CheckInTimeline: TimelineProvider {
+     private func entries(now: Date) -> [CheckInWidgetEntry] {
+         do {
+             let plan = try PlanRepository.widget().load()
+-            return [CheckInWidgetEntry(date: now, plan: plan),
+-                    CheckInWidgetEntry(date: midnight(after: now), plan: plan)]
++            return [CheckInWidgetEntry(date: now, plan: plan, feature: feature),
++                    CheckInWidgetEntry(date: midnight(after: now), plan: plan, feature: feature)]
+         } catch PlanRepositoryError.notInitialized {
+             return [CheckInWidgetEntry(date: now, availability: .setupRequired)]
+         } catch PlanRepositoryError.sharedContainerUnavailable {
+@@ -78,6 +115,17 @@ struct VitaDayWidgets: WidgetBundle {
+     var body: some Widget {
+         CheckInWidget()
+         HydrationProgressWidget()
++        FitnessWidgets().body
++    }
++}
++
++private struct FitnessWidgets: WidgetBundle {
++    var body: some Widget {
++        TrainingWidget(feature: .health)
++        TrainingWidget(feature: .race)
++        TrainingWidget(feature: .challenge)
++        TrainingWidget(feature: .training)
++        TrainingWidget(feature: .mileage)
+     }
+ }
+ 
+@@ -86,7 +134,7 @@ struct CheckInWidget: Widget {
+         StaticConfiguration(kind: PlanRepository.widgetKind, provider: CheckInTimeline()) { entry in
+             CheckInWidgetView(entry: entry)
+                 .containerBackground(for: .widget) {
+-                    Color(red: 0.20, green: 0.40, blue: 0.31).opacity(0.13)
++                    VitaWidgetBackground(tint: .ritualGreen)
+                 }
+         }
+         .configurationDisplayName("飲水與用藥打卡")
+@@ -101,7 +149,7 @@ private struct HydrationProgressWidget: Widget {
+             HydrationWidgetView(entry: entry)
+                 .widgetURL(RitualDestination.water.url)
+                 .containerBackground(for: .widget) {
+-                    Color.blue.opacity(0.10)
++                    VitaWidgetBackground(tint: .hydrationBlue)
+                 }
+         }
+         .configurationDisplayName("飲水進度")
+@@ -118,7 +166,7 @@ private struct HydrationWidgetView: View {
+         VStack(alignment: .leading, spacing: 6) {
+             Label("今日飲水", systemImage: "drop.fill")
+                 .font(.subheadline.bold())
+-                .foregroundStyle(.blue)
++                .foregroundStyle(Color.hydrationBlue)
+             switch entry.availability {
+             case .available:
+                 Text("\(entry.volume) / \(entry.dailyGoal) mL")
+@@ -126,7 +174,7 @@ private struct HydrationWidgetView: View {
+                     .lineLimit(1)
+                     .minimumScaleFactor(0.7)
+                 ProgressView(value: Double(min(entry.volume, entry.dailyGoal)), total: Double(entry.dailyGoal))
+-                    .tint(.blue)
++                    .tint(Color.hydrationBlue)
+                     .accessibilityLabel("飲水目標進度")
+                 if entry.drinks.isEmpty {
+                     Text("開啟 VitaDay 設定飲品").font(.caption)
+@@ -179,7 +227,7 @@ private struct CheckInWidgetView: View {
+     var body: some View {
+         if family == .systemSmall {
+             VStack(alignment: .leading, spacing: 8) {
+-                Image(systemName: "drop.fill").font(.title2).foregroundStyle(.blue)
++                Image(systemName: "drop.fill").font(.title2).foregroundStyle(Color.hydrationBlue)
+                 Text("飲水打卡").font(.headline)
+                 if case .available = entry.availability {
+                     Text("\(entry.volume) mL").font(.subheadline.monospacedDigit())
+@@ -200,7 +248,7 @@ private struct CheckInWidgetView: View {
+             HStack(alignment: .top, spacing: 10) {
+                 drinks
+                 Divider()
+-                supplements
++                supplements.privacySensitive()
+             }
+             .frame(maxHeight: .infinity, alignment: .top)
+         case .setupRequired:
+@@ -239,7 +287,7 @@ private struct CheckInWidgetView: View {
+             ForEach(entry.drinks.prefix(limit)) { preset in
+                 Button(intent: LogDrinkIntent(preset: preset)) {
+                     actionRow(preset.name, detail: "+\(preset.milliliters)", symbol: preset.displayIcon.symbol)
+-                        .foregroundStyle(.blue)
++                        .foregroundStyle(Color.hydrationBlue)
+                 }
+                 .buttonStyle(.plain)
+                 .accessibilityLabel("記錄\(preset.name) \(preset.milliliters) 毫升")
+@@ -316,3 +364,11 @@ private struct CheckInWidgetView: View {
+         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+     }
+ }
++
++struct VitaWidgetBackground: View {
++    let tint: Color
++    var body: some View {
++        LinearGradient(colors: [tint.opacity(0.12), Color.clear], startPoint: .topLeading, endPoint: .bottomTrailing)
++            .background(Color.vitaSurface)
++    }
++}
+diff --git a/Widget/TrainingWidgets.swift b/Widget/TrainingWidgets.swift
+new file mode 100644
+index 0000000..c64d65d
+--- /dev/null
++++ b/Widget/TrainingWidgets.swift
+@@ -0,0 +1,172 @@
++import SwiftUI
++import WidgetKit
++
++enum TrainingFeature {
++    case race, challenge, training, mileage, health
++
++    var tint: Color {
++        switch self {
++        case .health: return .vitaCoral
++        case .race: return .vitaPurple
++        case .training, .challenge: return .ritualGreen
++        case .mileage: return .hydrationBlue
++        }
++    }
++
++    var info: (kind: String, title: String, symbol: String, route: RitualDestination, detail: String) {
++        switch self {
++        case .health: return (PlanRepository.healthKind, "COROS 健康", "waveform.path.ecg", .health, "今日夜間 HRV、靜息心率與恢復。")
++        case .race: return (PlanRepository.raceKind, "賽事倒數", "flag.checkered", .races, "下一場比賽、日期和目標配速。")
++        case .challenge: return (PlanRepository.challengeKind, "Operation 66", "checkmark.circle", .challenge, "查看第幾天，逐項完成今日任務。")
++        case .training: return (PlanRepository.trainingKind, "今日課表", "figure.run", .today, "查看訓練安排並打卡，優先顯示 COROS 課表。")
++        case .mileage: return (PlanRepository.mileageKind, "跑量進度", "chart.bar.fill", .mileage, "本週和本月跑量，以及每週目標進度。")
++        }
++    }
++}
++
++struct TrainingWidget: Widget {
++    let feature: TrainingFeature
++
++    var body: some WidgetConfiguration {
++        StaticConfiguration(kind: feature.info.kind, provider: CheckInTimeline(feature: feature)) { entry in
++            TrainingTile(entry: entry, feature: feature)
++                .widgetURL(feature.info.route.url)
++                .containerBackground(for: .widget) {
++                    VitaWidgetBackground(tint: feature.tint)
++                }
++        }
++        .configurationDisplayName(Text(feature.info.title))
++        .description(Text(feature.info.detail))
++        .supportedFamilies(families)
++    }
++
++    private var families: [WidgetFamily] {
++        switch feature {
++        case .race: return [.systemSmall, .systemMedium, .accessoryRectangular]
++        case .challenge: return [.systemSmall, .systemMedium, .systemLarge]
++        default: return [.systemSmall, .systemMedium]
++        }
++    }
++}
++
++private struct TrainingTile: View {
++    @Environment(\.widgetFamily) private var family
++    let entry: CheckInWidgetEntry
++    let feature: TrainingFeature
++
++    var body: some View {
++        VStack(alignment: .leading, spacing: 5) {
++            if family != .accessoryRectangular {
++                HStack(spacing: 5) {
++                    Label(feature.info.title, systemImage: feature.info.symbol)
++                        .font(.caption.bold()).foregroundStyle(feature.tint)
++                    Spacer(minLength: 0)
++                    if family != .systemSmall {
++                        Text(entry.date, format: .dateTime.month().day())
++                            .font(.caption2.bold()).foregroundStyle(.secondary)
++                    }
++                }
++            }
++            switch entry.availability {
++            case .available:
++                switch feature {
++                case .health: health
++                case .race: race
++                case .challenge: challenge
++                case .training: training
++                case .mileage: mileage
++                }
++            case .quickLinks: Text("開啟\(feature.info.title)").font(.headline)
++            case .setupRequired: Text("請先開啟 VitaDay")
++            case .unavailable: Text("暫時無法讀取，點此開啟 App")
++            }
++        }
++        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
++        .tint(feature.tint)
++        .minimumScaleFactor(0.75)
++        .monospacedDigit()
++        .lineLimit(1)
++    }
++
++    private var health: some View {
++        VStack(alignment: .leading, spacing: 5) {
++            HStack(alignment: .firstTextBaseline, spacing: 5) {
++                Text("HRV").font(.caption.bold()).foregroundStyle(.secondary)
++                Text(entry.health["HRV Avg"] ?? "—").font(.system(.title2, design: .rounded, weight: .bold))
++            }
++            Text("靜息心率 " + (entry.health["Test RHR"] ?? "—"))
++            Text("恢復 " + (entry.health["Recovery"] ?? "—"))
++            if family == .systemMedium {
++                Text("正常範圍 " + (entry.health["Normal Range"] ?? "—") + " · 壓力 " + (entry.health["Average Stress"] ?? "—"))
++            }
++        }.font(.caption).privacySensitive()
++    }
++
++    @ViewBuilder private var race: some View {
++        if let race = entry.race {
++            Text(race.name).font(.headline)
++            Text(race.countdown(from: entry.date))
++                .font(family == .accessoryRectangular ? Font.caption.bold() : Font.title2.bold())
++            if family != .accessoryRectangular {
++                Text("\(Plan.displayDate(race.day)) · \(race.distance.rawValue)").font(.caption)
++                if let pace = race.targetPace { Text("目標 \(pace)").font(.caption.bold()) }
++            }
++        } else {
++            Text("新增賽事").font(.headline)
++        }
++    }
++
++    @ViewBuilder private var training: some View {
++        if let session = entry.training {
++            Text(session.title).font(.headline).lineLimit(2)
++            if entry.finished {
++                Label("已完成", systemImage: "checkmark.circle.fill").font(.caption.bold())
++            } else if session.canCheckIn {
++                Button(intent: FinishTrainingIntent(workout: session.title, date: entry.date)) {
++                    Label("完成打卡", systemImage: "checkmark").font(.caption.bold())
++                }.buttonStyle(.bordered)
++            }
++            if family == .systemMedium, let next = entry.tomorrow {
++                Text("明日 · \(next)").font(.caption).foregroundStyle(.secondary)
++            }
++        }
++    }
++
++    @ViewBuilder private var mileage: some View {
++        if let summary = entry.mileage {
++            Text(String(format: "本週 %.1f km", summary.week)).font(.system(.title3, design: .rounded, weight: .bold))
++            if let target = summary.target {
++                ProgressView(value: min(summary.week, Double(target)), total: Double(target))
++            }
++            Text(summary.goalText).font(.caption.bold())
++            Text(String(format: "本月 %.1f km", summary.month)).font(.caption)
++            if family == .systemMedium { Text("COROS 已同步紀錄").font(.caption2).foregroundStyle(.secondary) }
++        }
++    }
++
++    @ViewBuilder private var challenge: some View {
++        if let round = entry.challenge {
++            let day = round.day(on: entry.date)
++            if (1...Operation66.duration).contains(day) {
++                let done = round.checks[day] ?? []
++                let pending = round.tasks.indices.filter { !done.contains($0) }
++                let limit = family == .systemLarge ? 6 : (family == .systemMedium ? 2 : 1)
++                Text("第 \(day) 天 · \(done.count)/\(round.tasks.count)").font(.subheadline.bold())
++                ProgressView(value: Double(done.count), total: Double(round.tasks.count))
++                if pending.isEmpty {
++                    Label("今日達標", systemImage: "checkmark.seal.fill").font(.caption.bold())
++                }
++                ForEach(Array(pending.prefix(limit)), id: \.self) { index in
++                    Button(intent: FinishHabitIntent(round: round.id, task: index, date: entry.date)) {
++                        Label(round.tasks[index], systemImage: "circle")
++                            .font(.caption).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
++                    }.buttonStyle(.plain).privacySensitive()
++                }
++            } else {
++                Text(day > 66 ? "本輪已結束" : "尚未開始").font(.headline)
++            }
++        } else {
++            Text("開始 66 天挑戰").font(.headline)
++        }
++    }
++}
+diff --git a/scripts/ModelTests.swift b/scripts/ModelTests.swift
+index cec5a8a..dd5ba36 100644
+--- a/scripts/ModelTests.swift
++++ b/scripts/ModelTests.swift
+@@ -28,6 +28,12 @@ import Foundation
+         try testWorkoutCheckInsAndHistory(today: monday)
+         try testHealthReports()
+         try testInBodyReports()
++        try testOperation66()
++        try testRaceCountdown()
++        try testTrainingWidgets()
++        try testCOROSHealth()
++        try testInterfaceReview()
++        try testRepository()
+         testRunningMileageAndHistoryRanges(today: monday)
+         try testAutomaticBackups(start: monday)
+         print("Model tests passed")
+@@ -340,10 +346,10 @@ import Foundation
+             COROSSleep(date: "2026-11-27", score: 80),
+             COROSSleep(date: "2026-11-26", score: 70)
+         ]
+-        precondition(training.sleepForTodayPage(on: today, today: today)?.date == "2026-11-30")
+-        precondition(training.sleepForTodayPage(on: historicalDate, today: today)?.date == "2026-11-26")
+-        training.sleep.removeLast()
+-        precondition(training.sleepForTodayPage(on: historicalDate, today: today) == nil)
++        precondition(training.sleepForTodayPage(on: today)?.date == "2026-11-30")
++        precondition(training.sleepForTodayPage(on: historicalDate)?.date == "2026-11-27")
++        training.sleep.removeAll { $0.date == "2026-11-27" }
++        precondition(training.sleepForTodayPage(on: historicalDate) == nil)
+ 
+         precondition(COROSTraining.previousSleepRange(before: "2026-11-01") == "2026-08-03"..."2026-10-31")
+         precondition(COROSTraining.previousSleepRange(before: "2018-02-01") == "2018-01-01"..."2018-01-31")
+@@ -604,3 +610,245 @@ import Foundation
+         precondition(COROSTraining.splitDateRange("2024-02-29"..."2024-02-29") == nil)
+     }
+ }
++
++extension ModelTests {
++    static func testOperation66() throws {
++        let start = Plan.date(forKey: "2026-03-01")!
++        var round = Operation66(start: start, tasks: ["  閱讀 ", "寫作"])
++        let end = Plan.date(forKey: "2026-05-05")!
++        precondition(round.isValid && round.tasks.first == "閱讀")
++        precondition(round.day(on: start) == 1 && round.day(on: end) == 66)
++        precondition(round.date(for: 66) == end)
++        precondition(!Operation66(start: start, tasks: ["A", " A "]).isValid)
++        precondition(!Operation66(start: start, tasks: [" "]).isValid)
++        round.toggle(0, day: 0, now: start)
++        round.toggle(0, day: 2, now: start)
++        round.toggle(2, day: 1, now: start)
++        round.toggle(0, day: 67, now: round.date(for: 67)!)
++        precondition(round.checks.isEmpty)
++        round.toggle(0, day: 1, now: start)
++        precondition(!round.complete(1))
++        round.toggle(0, day: 1, now: start)
++        precondition(round.checks.isEmpty)
++        for day in 1...66 where day != 3 {
++            for index in round.tasks.indices { round.toggle(index, day: day, now: end) }
++        }
++        precondition(round.stats(through: 3).streak == 2)
++        precondition(round.stats(through: 4).streak == 1)
++        precondition(round.stats(through: 66) == (65, 63, 63))
++        for index in round.tasks.indices { round.toggle(index, day: 3, now: end) }
++        precondition(round.stats(through: 67) == (66, 66, 66))
++        var plan = Plan.template
++        plan.challenges = [round, Operation66(start: end, tasks: Operation66.defaults)]
++        let data = try JSONEncoder().encode(plan)
++        let copy = try JSONDecoder().decode(Plan.self, from: data)
++        precondition(copy.isValid && copy.challenges.first?.checks == round.checks)
++        precondition(copy.challenges.last?.checks.isEmpty == true)
++        var old = try JSONSerialization.jsonObject(with: data) as! [String: Any]
++        old.removeValue(forKey: "challenges")
++        let legacy = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: old))
++        precondition(legacy.isValid && legacy.challenges.isEmpty)
++    }
++}
++
++extension ModelTests {
++    static func testRaceCountdown() throws {
++        var plan = Plan()
++        let legacy = try JSONEncoder().encode(plan)
++        var json = try JSONSerialization.jsonObject(with: legacy) as! [String: Any]
++        json.removeValue(forKey: "races")
++        plan = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: json))
++        let today = Plan.date(forKey: "2027-03-07")!
++        precondition(plan.nextRace(on: today) == nil)
++        var half = RunningRace(name: "國道馬", day: "2027-03-07", distance: .half)
++        let full = RunningRace(name: "春季馬", day: "2027-03-15", distance: .marathon)
++        plan.saveRace(full)
++        plan.saveRace(half)
++        precondition(plan.nextRace(on: today) == half && half.countdown(from: today) == "今天開跑")
++        precondition(half.countdown(from: today.addingTimeInterval(-1)) == "倒數 1 天")
++        precondition(full.daysLeft(from: today) == 8)
++        precondition(plan.nextRace(on: Plan.date(forKey: "2027-03-08")!) == full)
++        precondition(plan.nextRace(on: Plan.date(forKey: "2027-03-16")!) == nil)
++        half.day = "2028-03-01"
++        plan.saveRace(half)
++        precondition(plan.races.count == 2 && plan.nextRace(on: today) == full)
++        precondition(half.daysLeft(from: Plan.date(forKey: "2028-02-28")!) == 2)
++        plan.challenges = [Operation66(start: today, tasks: ["閱讀"])]
++        let copy = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(plan))
++        precondition(copy.isValid && copy.races == plan.races && copy.challenges.count == 1)
++        plan.races.append(half)
++        precondition(!plan.isValid)
++        precondition(!RunningRace(name: " ", day: full.day, distance: .five).isValid)
++        precondition(!RunningRace(name: "測試", day: "2027-02-29", distance: .ten).isValid)
++    }
++}
++
++extension ModelTests {
++    static func testTrainingWidgets() throws {
++        let now = Plan.date(forKey: "2027-03-01")!
++        let key = Plan.key(now)
++        var p = Plan.template
++        let round = Operation66(start: now, tasks: ["閱讀", "跑步"])
++        p.challenges = [round]
++        p.finishTask(round: UUID(), index: 0, key: key, now: now)
++        p.finishTask(round: round.id, index: 0, key: "2027-02-28", now: now)
++        precondition(p.challenges[0].checks.isEmpty)
++        for _ in 0..<2 { p.finishTask(round: round.id, index: 1, key: key, now: now) }
++        precondition(p.challenges[0].checks[1] == [1])
++        p.finishTraining(key: key, title: "舊課表", now: now)
++        p.finishTraining(key: "2027-02-28", title: "健身", now: now)
++        precondition(p.workoutCheckIns.isEmpty)
++        for _ in 0..<2 { p.finishTraining(key: key, title: "健身", now: now) }
++        precondition(p.workoutCheckIns.count == 1 && p.workoutCheckIns[key]?.title == "健身")
++        p.weeklyGoalKM = 20
++        p.corosTraining.completed = [
++            COROSWorkout(id: "a", date: "2027-02-28", name: "跑步", distanceKM: 9),
++            COROSWorkout(id: "b", date: key, name: "跑步", distanceKM: 8.5),
++            COROSWorkout(id: "c", date: key, name: "單車", distanceKM: 15)
++        ]
++        let summary = MileageSummary(plan: p, date: now)
++        precondition(summary.week == 8.5 && summary.month == 8.5 && summary.goalText == "還差 11.5 km")
++        var race = RunningRace(name: "國道馬", day: "2027-03-07", distance: .half)
++        precondition(race.targetPace == nil && race.splits.isEmpty)
++        race.goalMinutes = 120
++        race.packed = [RunningRace.gear[0]]
++        precondition(race.targetPace == "5:41 /km" && race.splits.count == 5)
++        precondition(race.splits.first?.time == "0:28:26" && race.splits.last?.time == "2:00:00")
++        p.saveRace(race)
++        let copy = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(p))
++        precondition(copy.isValid && copy.races == p.races && copy.weeklyGoalKM == 20)
++        race.distance = .other
++        precondition(race.targetPace == nil && race.splits.isEmpty)
++        race.goalMinutes = 0
++        precondition(!race.isValid)
++        p.weeklyGoalKM = -1
++        precondition(!p.isValid)
++        for route in [RitualDestination.challenge, .mileage, .races, .today, .water] {
++            precondition(RitualDestination(url: route.url) == route)
++        }
++    }
++}
++
++extension ModelTests {
++    static func testCOROSHealth() throws {
++        let day = "2026-03-08"
++        let now = Plan.date(forKey: day)!
++        let hrv = """
++        Sleep HRV — 2026-03-07 to 2026-03-08
++        HRV Assessment — Last 2 days
++        2026-03-08:
++          HRV Avg: 52 ms — Normal
++          Normal Range: 45 - 65 ms
++          Baseline: 55 ms
++        2026-03-07:
++          No data
++        Sleep HRV Time Series — Last 2 days
++        2026-03-07:
++          timestamp=123, hrv=19 ms
++        """
++        var health = COROSHealth.parse(hrv, source: .hrv, now: now)!
++        precondition(health.days.count == 1 && health.days[day]?["HRV Avg"] == "52 ms")
++        precondition(health.days[day]?["Baseline"] == "55 ms" && health.days[day]?["Evaluation"] == "Normal")
++        let daily = """
++        Daily Health Data — Last 1 days | Resting HR (current): 51 bpm | HRV Baseline: 37 ms
++        --- 20260308 ---
++        Steps: 12,345 | Calories: 400 kcal | Exercise: 1h 5min
++        Heart Rate: Avg 78 bpm | Min 45 bpm | Max 153 bpm
++        Average Stress: No data
++        Test RHR: 53 bpm
++        Sleep HR: Avg 49 bpm | Min 43 bpm | Max 64 bpm
++        """
++        health.merge(COROSHealth.parse(daily, source: .daily, now: now)!)
++        precondition(health.current["HRV Baseline"] == "37 ms" && health.days[day]?["Average Stress"] == nil)
++        precondition(health.days[day]?["HR Min"] == "45 bpm" && health.days[day]?["Sleep HR Avg"] == "49 bpm")
++        precondition(COROSHealth.number(health.days[day]?["Steps"]) == 12345)
++        health.merge(COROSHealth.parse("2026-03-08\nShort-Term Load: 30\nLoad Ratio: 1.2", source: .load, now: now)!)
++        health.merge(COROSHealth.parse("2026-03-08: 83 %", source: .history, now: now)!)
++        health.merge(COROSHealth.parse("2026-03-08: 60.5", source: .weight, now: now)!)
++        health.merge(COROSHealth.parse("Recovery: 87%", source: .recovery, now: now)!)
++        health.merge(COROSHealth.parse("Threshold Pace: 5:20 /km", source: .fitness, now: now)!)
++        precondition(health.days[day]?["Recovery"] == "83 %" && health.current["Recovery"] == "87%")
++        precondition(health.days[day]?["Weight"] == "60.5 kg" && health.current["Threshold Pace"] == "5:20 /km")
++        precondition(health.days[day]?["Load Ratio"] == "1.2")
++        precondition(COROSHealth.parse("unknown", source: .hrv, now: now) == nil)
++        var plan = Plan()
++        plan.corosHealth = health
++        let data = try JSONEncoder().encode(plan)
++        let restored = try JSONDecoder().decode(Plan.self, from: data)
++        precondition(restored.isValid && restored.corosHealth.days == health.days)
++        var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
++        legacy.removeValue(forKey: "corosHealth")
++        let old = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: legacy))
++        precondition(old.isValid && old.corosHealth.days.isEmpty)
++        precondition(RitualDestination(url: RitualDestination.health.url) == .health)
++    }
++}
++
++extension ModelTests {
++    static func testInterfaceReview() throws {
++        for key in ["2000-02-29","2028-02-29","2027-02-28","2026-04-30","2026-12-31"] {
++            precondition(Plan.isDateKey(key))
++        }
++        for key in ["1900-02-29","2100-02-29","2026-00-10","2026-01-00","2026-04-31","2026-13-01",
++                    "2026-02-29","0000-01-01","2026/01/01","2026-1-02","2026-01-02 ","２０２６-01-01"] {
++            precondition(!Plan.isDateKey(key))
++        }
++        var plan = Plan()
++        plan.records["oops"] = DailyRecord(date: "oops", workout: "休息", entries: [])
++        precondition(!plan.isValid)
++        let now = Plan.date(forKey: "2026-11-01")!
++        let sample = "HRV Assessment — Last 1 day\r\n2026-11-01:\r\n  HRV Avg: 49 ms — Normal\r\n  Baseline: 44 ms"
++        let wrapped = String(decoding: try JSONEncoder().encode(sample), as: UTF8.self)
++        let parsed = COROSHealth.parse(wrapped, source: .hrv, now: now)
++        precondition(parsed?.days["2026-11-01"]?["HRV Avg"] == "49 ms")
++        precondition(COROSHealth.unwrapped(sample) == sample)
++        precondition(COROSHealth.parse("Error: Timeout", source: .fitness, now: now) == nil)
++        let f = COROSHealth.parse("VO2max: 50\nThreshold Pace: 5:01 /km", source: .fitness, now: now)!
++        var metrics = f
++        metrics.merge(COROSHealth.parse("Recovery: 81%", source: .recovery, now: now)!)
++        metrics.merge(COROSHealth.parse("VO2max: 51", source: .fitness, now: now)!)
++        precondition(metrics.current["VO2max"] == "51" && metrics.current["Threshold Pace"] == nil)
++        precondition(metrics.current["Recovery"] == "81%")
++    }
++}
++
++extension ModelTests {
++    static func testRepository() throws {
++        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
++        defer { try? FileManager.default.removeItem(at: root) }
++        let app = PlanRepository(directory: root)
++        let widget = PlanRepository(directory: root)
++        let initial = try app.openForApp()
++        let water = initial.hydration.presets[0]
++        let today = Plan.date(forKey: "2026-12-25")!
++        try app.update { $0.challenges = [Operation66(start: today, tasks: ["閱讀"])] }
++        let saved = try widget.load()
++        let round = saved.challenges[0].id
++        DispatchQueue.concurrentPerform(iterations: 12) { index in
++            do {
++                try (index % 2 == 0 ? app : widget).update { plan in
++                    plan.hydration.log(presetID: water.id, on: today)
++                    plan.finishTask(round: round, index: 0, key: Plan.key(today), now: today)
++                }
++            } catch { preconditionFailure("Concurrent save failed \(error)") }
++        }
++        let stored = try app.load()
++        precondition(stored.hydration.total(on: today) == water.milliliters * 12)
++        precondition(stored.challenges[0].complete(1))
++        do {
++            try app.update { $0.weeklyGoalKM = -1 }
++            preconditionFailure("Invalid data was saved")
++        } catch PlanRepositoryError.invalidPlan {}
++        _ = try app.replace(with: initial)
++        let snapshot = try app.backupSnapshots().first { $0.day == nil }!
++        let recovered = try PlanRepository.decode(app.backupData(for: snapshot))
++        precondition(recovered.hydration.entries(on: today).count == 12)
++        let live = try widget.load()
++        precondition(live.challenges.isEmpty && live.hydration.entries(on: today).isEmpty)
++        try FileManager.default.removeItem(at: root.appendingPathComponent("plan.json"))
++        do {
++            _ = try app.openForApp()
++            preconditionFailure("Missing file should not silently reset existing data")
++        } catch PlanRepositoryError.recoveryRequired {}
++    }
++}
+diff --git a/scripts/check.sh b/scripts/check.sh
+new file mode 100755
+index 0000000..06333c8
+--- /dev/null
++++ b/scripts/check.sh
+@@ -0,0 +1,18 @@
++#!/usr/bin/env bash
++set -euo pipefail
++cd "$(dirname "$0")/.."
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++bash -n scripts/build.sh
++PYTHONPYCACHEPREFIX="$tmp" python3 -m py_compile scripts/signing_entitlements.py
++python3 scripts/test_signing.py
++swiftc -frontend -parse -target arm64-apple-ios26.0 App/*.swift Shared/*.swift Widget/*.swift
++swiftc -frontend -parse -target arm64-apple-ios26.0 -D VITADAY_HEALTHKIT App/*.swift Shared/*.swift
++swiftc -warnings-as-errors App/Models.swift Shared/COROSHealth.swift Shared/Operation66.swift \
++    Shared/RunningRace.swift Shared/HealthReports.swift Shared/InBodyReports.swift \
++    Shared/WellnessRecords.swift Shared/PlanBackups.swift Shared/PlanRepository.swift App/COROSResponses.swift \
++    scripts/ModelTests.swift -o "$tmp/ritual-tests"
++for zone in Asia/Taipei America/New_York UTC; do
++    echo "Testing $zone"
++    TZ="$zone" "$tmp/ritual-tests"
++done
+diff --git a/scripts/test_signing.py b/scripts/test_signing.py
+new file mode 100644
+index 0000000..7b54517
+--- /dev/null
++++ b/scripts/test_signing.py
+@@ -0,0 +1,54 @@
++"""Check provisioning validation on synthetic data only."""
++import datetime
++import hashlib
++import plistlib
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++import unittest
++
++
++class SigningTests(unittest.TestCase):
++    def test_profiles(self):
++        cert = b"fixture"
++        group = "com.apple.security.application-groups"
++        requested = {group: ["group.test"]}
++        team, bundle = "TEAM", "test.vitaday"
++        allowed = {**requested, "application-identifier": team + "." + bundle,
++                   "com.apple.developer.team-identifier": team}
++        profile = {
++            "ExpirationDate": datetime.datetime(2099, 1, 1),
++            "TeamIdentifier": [team], "Entitlements": allowed,
++            "ProvisionedDevices": ["example"], "DeveloperCertificates": [cert],
++        }
++        cases = [
++            ("valid", {}),
++            ("expired", {"ExpirationDate": datetime.datetime(2001, 1, 1)}),
++            ("team", {"TeamIdentifier": ["OTHER"]}),
++            ("certificate", {"DeveloperCertificates": []}),
++            ("missing device", {"ProvisionedDevices": []}),
++            ("group", {"Entitlements": {**allowed, group: []}}),
++            ("bundle", {"Entitlements": {**allowed, "application-identifier": "TEAM.test.other"}}),
++        ]
++        with tempfile.TemporaryDirectory() as tmp:
++            entitlements, source = Path(tmp) / "requested", Path(tmp) / "profile"
++            for name, change in cases:
++                with self.subTest(name=name):
++                    entitlements.write_bytes(plistlib.dumps(requested))
++                    source.write_bytes(plistlib.dumps({**profile, **change}))
++                    process = subprocess.run(
++                        [sys.executable, str(Path(__file__).with_name("signing_entitlements.py")),
++                         str(entitlements), str(source), bundle, hashlib.sha1(cert).hexdigest()],
++                        text=True, capture_output=True)
++                    actual = plistlib.loads(entitlements.read_bytes())
++                    if name == "valid":
++                        self.assertEqual(process.returncode, 0, process.stderr)
++                        self.assertEqual(actual, allowed)
++                    else:
++                        self.assertNotEqual(process.returncode, 0)
++                        self.assertEqual(actual, requested)
++
++
++if __name__ == "__main__":
++    unittest.main()
