@@ -35,7 +35,7 @@ private struct Sky66: View {
             let d = CGFloat(i)*radius*0.23
             planet.fill(Path(ellipseIn:disk.insetBy(dx:-d,dy:-d)),with:.color(glow.opacity(0.09)))
         }
-        planet.fill(Path(ellipseIn:disk),with:.linearGradient(Gradient(colors:[.white,glow,horizon]),start:CGPoint(x:0,y:-radius),end:CGPoint(x:0,y:radius)))
+        planet.fill(Path(ellipseIn:disk),with:.linearGradient(Gradient(colors:[.white,glow,horizon]),startPoint:CGPoint(x:0,y:-radius),endPoint:CGPoint(x:0,y:radius)))
         let orbit = CGRect(x:-radius*1.63,y:-radius*0.26,width:radius*3.26,height:radius*0.52)
         planet.stroke(Path(ellipseIn:orbit),with:.color(.white.opacity(0.75)),lineWidth:1.6)
         for i in 0..<3 {
