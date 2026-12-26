@@ -731,7 +731,7 @@ extension ModelTests {
         precondition(p.workoutCheckIns.isEmpty)
         for _ in 0..<2 { p.finishTraining(key: key, title: "健身", now: now) }
         precondition(p.workoutCheckIns.count == 1 && p.workoutCheckIns[key]?.title == "健身")
-        p.weeklyGoalKM = 20
+        p.monthlyGoalKM = 20
         p.corosTraining.completed = [
             COROSWorkout(id: "a", date: "2027-02-28", name: "跑步", distanceKM: 9),
             COROSWorkout(id: "b", date: key, name: "跑步", distanceKM: 8.5),
@@ -739,6 +739,17 @@ extension ModelTests {
         ]
         let summary = MileageSummary(plan: p, date: now)
         precondition(summary.week == 8.5 && summary.month == 8.5 && summary.goalText == "還差 11.5 km")
+        let nextWeek = Calendar.current.date(byAdding: .day, value: 7, to: now)!
+        let progress = MileageSummary(plan: p, date: nextWeek)
+        precondition(progress.week == 0 && progress.month == 8.5 && progress.goalText == "還差 11.5 km")
+        var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(p)) as! [String:Any]
+        legacy.removeValue(forKey: "monthlyGoalKM")
+        legacy["weeklyGoalKM"] = 20
+        var migrated = try JSONDecoder().decode(Plan.self, from: JSONSerialization.data(withJSONObject: legacy))
+        precondition(migrated.monthlyGoalKM == 80)
+        migrated.monthlyGoalKM = nil
+        let cleared = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(migrated))
+        precondition(cleared.monthlyGoalKM == nil)
         var race = RunningRace(name: "國道馬", day: "2027-03-07", distance: .half)
         precondition(race.targetPace == nil && race.splits.isEmpty)
         race.goalMinutes = 120
@@ -747,12 +758,12 @@ extension ModelTests {
         precondition(race.splits.first?.time == "0:28:26" && race.splits.last?.time == "2:00:00")
         p.saveRace(race)
         let copy = try JSONDecoder().decode(Plan.self, from: JSONEncoder().encode(p))
-        precondition(copy.isValid && copy.races == p.races && copy.weeklyGoalKM == 20)
+        precondition(copy.isValid && copy.races == p.races && copy.monthlyGoalKM == 20)
         race.distance = .other
         precondition(race.targetPace == nil && race.splits.isEmpty)
         race.goalMinutes = 0
         precondition(!race.isValid)
-        p.weeklyGoalKM = -1
+        p.monthlyGoalKM = -1
         precondition(!p.isValid)
         for route in [RitualDestination.challenge, .mileage, .races, .today, .water] {
             precondition(RitualDestination(url: route.url) == route)
@@ -867,7 +878,7 @@ extension ModelTests {
         precondition(stored.hydration.total(on: today) == water.milliliters * 12)
         precondition(stored.challenges[0].complete(1))
         do {
-            try app.update { $0.weeklyGoalKM = -1 }
+            try app.update { $0.monthlyGoalKM = -1 }
             preconditionFailure("Invalid data was saved")
         } catch PlanRepositoryError.invalidPlan {}
         _ = try app.replace(with: initial)
