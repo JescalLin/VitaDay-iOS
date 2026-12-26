@@ -106,6 +106,7 @@ extension Plan {
         for a in corosTraining.completed {
             var item: [String:Any] = ["day":a.date,"km":a.distanceKM ?? 0,"sec":a.durationSeconds ?? 0,"run":a.isRunning,"kind":a.name]
             if let load = a.trainingLoad { item["tl"] = load }
+            if let sport = a.sportType { item["sport"] = sport }
             acts["c"+a.id] = item
         }
         for a in corosTraining.scheduled {
