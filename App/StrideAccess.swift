@@ -66,8 +66,11 @@ extension Plan {
         for x in corosTraining.sleep {
             if let v = x.totalMinutes { daily[x.date,default:[:]]["sleep"] = v }
             if let v = x.score { daily[x.date,default:[:]]["score"] = v }
-            if let v = x.deepMinutes { daily[x.date,default:[:]]["deep"] = v }
-            if let v = x.remMinutes { daily[x.date,default:[:]]["rem"] = v }
+            // COROS provides percentages for the main sleep, not stage durations.
+            if let minutes = x.mainMinutes ?? x.mainPeriodMinutes, minutes > 0 {
+                if let percent = x.deepPercent { daily[x.date,default:[:]]["deep"] = (minutes * percent + 50) / 100 }
+                if let percent = x.remPercent { daily[x.date,default:[:]]["rem"] = (minutes * percent + 50) / 100 }
+            }
         }
         var acts: [String:Any] = [:], plans: [String:Any] = [:]
         for a in corosTraining.completed where a.isRunning {
