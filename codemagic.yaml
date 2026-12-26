@@ -1,6 +1,6 @@
 workflows:
   vitaday-ipa:
-    name: VitaDay v19 - App Only (sideload)
+    name: VitaDay v19 Sport - IPA and APK
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
@@ -10,20 +10,39 @@ workflows:
       vars:
         VITADAY_REQUIRE_WATER_SHORTCUT: 'true'
         VITADAY_INTERACTIVE_WIDGET: 'true'
-        VITADAY_HEALTHKIT: 'true'
+        VITADAY_HEALTHKIT: 'false'
     scripts:
-      - name: Install XcodeGen
-        script: |
-          if [[ ! -x "$(brew --prefix openssl@3)/bin/openssl" ]]; then brew install openssl@3; fi
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-      - name: Run source and model checks
-        script: bash scripts/check.sh
-      - name: Check local login, courses, Garmin TCX and paces
+      - name: Prepare local resources
         script: |
           set -e
-          swiftc App/StrideMetrics.swift App/StrideAccess.swift StrideTests.swift -o "$TMPDIR/stride-tests"
+          cp VitaSport.png App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          if [[ ! -x "$(brew --prefix openssl@3)/bin/openssl" ]]; then brew install openssl@3; fi
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+      - name: Build Android APK
+        script: bash build-android.sh
+        ignore_failure: true
+      - name: Run source and model checks
+        script: |
+          set -e
+          bash scripts/check.sh
+          swiftc App/StrideMetrics.swift StrideTests.swift -o "$TMPDIR/stride-tests"
           "$TMPDIR/stride-tests"
-      - name: Build device IPA
+      - name: Build iPhone IPA
         script: bash scripts/build.sh
+      - name: Verify dual artifacts
+        script: |
+          set -e
+          unzip -Z1 dist/VitaDay.ipa | grep 'DailyRitual.app/Vita.html'
+          test -s dist/VitaDay.apk
     artifacts:
       - dist/VitaDay.ipa
+      - dist/VitaDay.apk
+  vitaday-android:
+    name: VitaDay v19 Sport - Android only
+    instance_type: linux_x2
+    max_build_duration: 20
+    scripts:
+      - name: Build Android APK
+        script: bash build-android.sh
+    artifacts:
+      - dist/VitaDay.apk

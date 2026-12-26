@@ -1,145 +1,25 @@
-# VitaDay
+# VitaDay Sport · 1.19 (21)
 
-第 19 版（1.19，build 20）在「計畫」加入跑力、影片跟練和本機登入。沿用原本的運動月曆、跑量目標、COROS、星航 66、喝水捷徑、備份與小工具。
-
-## STRIDE
-
-- **跑力與配速**　選取最近 183 天 COROS 實績，或輸入 1.5 公里至全馬成績。確認為全力實績後，顯示 E、M、T、I、R 配速與等效成績。今日提示參考 COROS 已跑紀錄、原課表、睡眠和體感。這些是規則估算，沒有聊天頁。
-- **計算方式**　Daniels–Gilbert VDOT 由氧氣成本除以可維持比例。E 取 63–73%、T 取 88%、I 取 97.5%、M 取等效全馬，R 以 I 每公里再減 15–20 秒估算。跑力 v4 參考 [KFCS 換算器](https://kfcs.tw/tools/running/run-power/) 校準，與 RQ 官方即時跑力分開。10 km 45:00 得 VDOT 45.26、跑力參考 47.58。
-- **登入**　安裝後以 admin 和初始密碼登入，若曾變更上一版的管理者密碼，請用變更後的密碼。從「我的 → 帳號與權限」更改密碼、新增或停用家人。登出可切換帳號。App 重新啟動後需登入，切回前景時維持原工作階段。桌面小工具與提醒維持管理者個人資料，帳號功能僅區隔 App 內的操作。
-- **影片跟練**　由管理者到「計畫 → 影片跟練」貼上 YouTube 不公開連結，可指派給家人、每週重複 1 至 52 週並查看完成名單。家人登入後只進入課程區，可播放、打卡、撤銷及改密碼。持有不公開連結的人也可以觀看。
-- **分享**　管理者可將課表匯出至檔案，再用 AirDrop 傳到另一台裝置匯入。包含全部影片網址，不帶密碼、學員、指派與進度。匯入的課程全家可見，重複 ID 會略過。帳號、課程、進度與試算設定各自保存在裝置上，不自動跨機同步，也不在原有個人計畫 JSON 備份內。
-- **跑力**　可匯入單次 Garmin 跑步 TCX 的圈摘要試算，不會重複計入 COROS 月曆。支援保存多個實績，按距離選取近半年最佳成績並比較速度與耐力。連結 COROS 和觀看 YouTube 要有網路，登入和日常記錄可離線使用。
-
-在 macOS 上可執行 `swiftc App/StrideMetrics.swift App/StrideAccess.swift StrideTests.swift -o /tmp/stride-tests && /tmp/stride-tests` 驗證基準值和網址解析。
-
-用 VitaDay 記錄飲水、用藥、身高體重和運動。支援 **iOS／iPadOS 26.0 以上**，紀錄保存在裝置上，請使用本機帳號登入。
-
-## Codemagic 建置
-
-將這份完整專案的內容放在 Git 分支根目錄。選該分支的 `vitaday-ipa` 工作流程。沿用 Xcode 27.3、原 App ID 和小工具。下載產物 `dist/VitaDay.ipa` 後以原 Apple 帳號重簽安裝，保留延伸模組。不要刪除舊 App。請先匯出完整 JSON 備份。此流程無須在 Codemagic 放入 Apple 私鑰。
-
-## 也可以用 GitHub Actions 建置
-
-> **升級前**，先在舊版 VitaDay 的「我的」匯出完整 JSON 備份。若換了簽署帳號或安裝方式，可以在新版把紀錄匯回來。
-
-1. 在 GitHub 開啟 **Actions → Build iOS IPA → Run workflow**。如果從 ZIP 開始，先把原始碼上傳到自己的 GitHub repository，並保留 `.github/workflows/build-ipa.yml`。
-2. 保持 `sign_ipa` **關閉**。如果要從小工具直接打卡，保留 `interactive_widget` **勾選**。點 **Run workflow**。
-3. 建置完成後，到該次執行的 **Artifacts** 下載 `VitaDay-IPA`，解壓縮取得 `VitaDay.ipa`。
-4. 用自己的 Apple ID 和側載工具安裝 IPA。如果 SideStore 詢問如何處理延伸模組，選擇**保留延伸模組，並為每個延伸模組註冊 App ID**，這樣才能加入 VitaDay 小工具。
-
-## 馬拉松賽事倒數
-
-在「計畫 → 馬拉松賽事倒數 → 新增賽事」填寫名稱、日期及組別。可新增多場，點選賽事可修改，左滑可刪除。「今日」顯示最近一場，按手機當地日期倒數，比賽日顯示「今天開跑」。隔天賽事會移至過往清單。賽事會隨完整 JSON 一起備份。
-
-點賽事可設定目標完賽時間，查看平均配速與每 5 公里的累計時間。配速按標準距離等速估算，選「其他」僅記錄時間。每場比賽都有獨立的賽前清單，勾選後按「儲存」。
-
-## 跑量與每週目標
-
-到「計畫 → 跑量與每週目標」設定公里數。每週從週一開始統計，每月從 1 日開始統計。只計入 COROS 已同步的跑步距離。可以隨時修改或取消目標，保留歷史活動。
-
-## 星航 66
-
-在「今日」或「計畫」進入星航 66。一鍵出發會選擇生活平衡、克服拖延與日常難度，也可依目標、障礙與時間選路線。原有挑戰可繼續打卡，確認出發才封存。每日任務依本機日期安排，與飲水、訓練紀錄分開。
-
-每 11 天抵達下一座星島。輕量與日常可換掉今天未完成的任務，可從星圖補登；硬派限當天。每項 10 XP（硬派 15），全清再得 20 XP 和當日星卡，每連續 7 天多 50 XP，每座島最後一天全清多 30 XP。每 150 XP 升級。取消打卡會重算。星圖可回顧日記，歷次挑戰與心得隨完整 JSON 備份。
+本機運動與健康紀錄。開啟即可操作，沒有 VitaDay 登入或後端。兩個平台使用同一份 App/Vita.html 與本機檔案儲存。資料不會在兩台手機間自動同步。
 
 ## 日常使用
 
-| 到哪裡 | 可以做什麼 |
-| --- | --- |
-| 今日 | 用藥和運動完成打卡。當日安排與週一至週日課表優先顯示該日期的 COROS 排程，沒有課表時沿用本機安排。點日曆可查看過去日期。 |
-| 飲水 | 點飲品記錄毫升數，查看每日總量。在「飲品與容量」可自訂飲品、容量、排序和每日目標。 |
-| 計畫 | 每週運動優先顯示本週 COROS 課表。點選星期可編輯本機備用安排。可自訂用藥、管理保健品分類或匯入內建範本。 |
-| 紀錄 | 查看近 7 天或近 30 天的睡眠，以及有飲水紀錄日的每日最高、最低與平均飲水量。每日紀錄列出已服用和略過的品項，點日期可看完整明細。運動月曆可查看週跑量及月跑量。 |
-| 我的 → 健康報告 | 依年度填寫及比較結果，點欄位旁的滑桿圖示可自訂參考值。到「管理分類與排序」可拖動排序，或左滑自訂分類以重新命名及刪除。左滑自訂項目可編輯及刪除。 |
-| 我的 → InBody | 選擇量測日期，依分類填寫 InBody 結果，並與另一個已儲存日期比較。可自訂項目、單位與參考值。欄位參考 [InBody 770 官方手冊](https://nl.inbody.com/wp-content/uploads/2019/03/770_manual_ENG_C_150520.pdf#page=31)。 |
-| 我的 → 提醒設定 | 設定用藥、飲水和運動提醒。允許通知後，可發送 5 秒測試通知。 |
-| 我的 → 本機資料 | 查看、匯出或還原自動 JSON 備份，也可手動匯入 JSON 和匯出用藥 CSV。匯入與還原會取代本機資料，並先保留取代前的資料。 |
+- 今日的七格可開啟任一天的跑步、鞋款、影片及睡眠。按助理旁的「換句話」切換課表、睡眠、跑鞋與語錄。每日上限 100 XP，每 500 升一級。運動和未隱藏的飲水、補充品、升級加成平分 XP。關閉選項保留資料。
+- 我的可切換手錶。iOS 使用內建 COROS 授權及同步，Android 透過 COROS 授權後請回 App 完成同步。Garmin 使用 [個人 API 金鑰](https://developer.garmin.com/gc-developer-program/personal/personal-api/)，直接向 Garmin 要求活動、睡眠、HRV 等。金鑰放在 iOS 鑰匙圈或用 Android Keystore 保護。沒有 API 權限時可匯入 TCX 跑步摘要或手動補登。Android 14 以上另可授權 Health Connect 讀取近 30 天跑步和睡眠，取決於其他 App 是否寫入。同步時同一來源用活動 ID 更新，手動輸入與跨來源重複的運動請避免再次登錄。
+- 訓練可儲存 1.5 公里至全馬的全力成績，以近 183 天最佳 VDOT 推算配速，公開跑力表 v4 估值另列。測試基準為 10 km 45:00，VDOT 45.26、v4 47.58。未取得即時跑力專有模型。每日安排優先採用單日微調、手錶排程、週期、每週設定。空白日參考實績、睡眠、恢復與近期已跑活動，沒有手錶恢復時間時可在補登填寫。建議僅供訓練參考。
+- 備賽提供 5K、10K、半馬、全馬各三種自編訓練範本，參考丹尼爾斯及漢森原則，並有基礎完賽模式。選週一、週數、跑日、起始週量與比賽日即可建立。點課表日可微調或還原，強度由目前實力換算。套用只影響 App 內週期。請依自身經驗與能力調整。
+- 跑鞋可設起始公里、用途、提醒里程，用每次活動選鞋累積，改選自動移轉。來源回傳鞋名時可帶入，未回傳需手動指定。退役保留紀錄。
+- 跟練可單支加入、自由觀看或安排日期。內含壺鈴清單 PLYIXFg29-8qj1vDNI6GZNjaPdQkJsdeSb。首次連網嘗試公開摘要，最多 15 支，不能代表完整順序。可在「排序與編輯 → 展開並排課」提供 YouTube Data API 金鑰以取得原始順序，或直接開啟完整清單。私人影片依 YouTube 帳號權限，不公開連結請自行保管。播放交給 YouTube，廣告、背景與子母畫面依官方支援。
+- 「匯出課程」產生 UTF-8 JSON，format 為 VitaDay.Courses，version 為 1。items 依序包括 order、title、url、date（YYYY-MM-DD 或空白）、series 與 note。兩版均可匯入，不包含健康資料、授權和進度。
 
-VitaDay 在首次開啟和資料變更後自動備份完整 JSON，包含年度健檢結果、InBody 量測與身高體重紀錄，以及自訂項目、參考值與分類順序。備份保留最近 7 個有資料更新的日期，每天一份，可從「我的 → 本機資料 → 自動 JSON 備份」匯出到「檔案」。
+## 建置與資料
 
-如果通知權限已關閉，可在「提醒設定」點「開啟系統通知設定」，再開啟「允許通知」。
+Codemagic 選 main 的 vitaday-ipa。App ID 沿用舊版，iOS 26 起側載請使用同一 Apple 帳號重簽並保留 Widget。水分由原有捷徑同步，此流程不開啟 HealthKit。原生備份在「我的」保留，與新版運動檔案分開。升級請覆蓋安裝，解除安裝會移除本機儲存。Android 首版提供運動主流程、打卡、飲水、補充品與身體紀錄，沒有移植 iOS 專屬小工具、捷徑、完整檢查報告及舊版備份。
 
-## 加入主畫面小工具
+Android 9 起需新版系統 WebView。以 Android SDK 35 以上、JDK 17 及 build-tools 執行 bash build-android.sh。APK 測試簽章預設每次重新產生，日後要原地更新需自行固定私有簽署金鑰。CI 支援 VITADAY_ANDROID_KEYSTORE（base64 PKCS12）與 VITADAY_SIGN_PASS。請勿提交金鑰。
 
-先開啟 VitaDay，再長按 iPhone 主畫面，選「編輯 → 加入小工具」並搜尋 **VitaDay**。共提供七種小工具。
+## 延伸資料
 
-| 小工具 | 尺寸 | 用法 |
-| --- | --- | --- |
-| COROS 健康 | 小、中 | 查看當天的夜間 HRV、測試靜息心率與恢復。中尺寸多顯示 HRV 正常範圍及平均壓力。 |
-| 賽事倒數 | 小、中、鎖定畫面長方形 | 查看最近賽事。主畫面另顯示日期、組別與已設定的配速。 |
-| 星航 66 | 小、中、大 | 分別顯示前 1、2、6 項待辦。點任務完成打卡，更新後顯示下一項。取消或補打請進 App。 |
-| 今日課表 | 小、中 | 顯示今日安排，可直接完成運動打卡。中尺寸另顯示明日安排。 |
-| 跑量進度 | 小、中 | 查看 COROS 週跑量、月跑量和距離目標還差幾公里。 |
-| 飲水進度 | 小、中、大 | 查看進度並記錄飲品。 |
-| 飲水與用藥打卡 | 小、中、大 | 查看待辦或開啟打卡頁面。 |
+[漢森訓練原則](https://lukehumphreyrunning.com/wp-content/uploads/2019/11/sample_HHM.pdf) · [跑力參考](https://kfcs.tw/tools/running/run-power/) · [YouTube 清單](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list) · [Health Connect](https://developer.android.com/health-and-fitness/health-connect/features/sleep-sessions)
 
-小工具使用 App 最近同步到本機的資料。開啟 VitaDay 完成 COROS 同步後，小工具會要求系統更新。若未啟用共用資料容器，僅提供開啟對應頁面的捷徑。
-
-「飲水進度」顯示今日總量、每日目標和進度條。App 和小工具使用同一個 App Group 時，點水杯、豆漿或其他自訂飲品即可打卡。小、中、大尺寸會依飲品排序顯示前 **2、4、8** 項。
-
-若側載工具拒絕 App Groups，取消 `interactive_widget` 後重新建置。小工具仍可用來開啟 VitaDay 打卡。
-
-## 直接同步 Apple 健康水分
-
-在「飲水 → Apple 健康」點「直接同步到 Apple 健康」，允許寫入「水分」。只要求寫入權限，不讀回其他來源的紀錄。開啟後會暫停提供新紀錄給捷徑，已有的 iOS 捷徑自動化可自行關閉。若有待處理的舊紀錄，請先完成舊的同步再切換。
-
-- 只送出啟用後的新打卡，維持原本的飲水時間與毫升數。小工具打卡在下次開啟 App 時補傳。若同步失敗，可在「飲水」重試。
-- 啟用時左滑刪除紀錄，會嘗試刪除 VitaDay 直接寫入的對應樣本。手動或捷徑建立的樣本請到「健康」自行管理。
-- 實機驗證可用下一次喝水時的實際份量，查看「健康 → 水分 → 顯示所有資料」，確認時間、數值、來源。重開 VitaDay 後，同一筆應只出現一次。
-- [Apple 支援表](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)列出免費 Apple Developer 可使用 HealthKit，但側載重簽後仍須保留 HealthKit 權限。若沒有保留，請改用下方捷徑。
-
-## 水分同步捷徑
-
-1. 在「飲水」或「我的」開啟「水分同步捷徑」。已安裝「VitaDay水分同步」可直接沿用。若曾改為「VitaDay 水分同步」，請在捷徑名稱選第二項。
-2. 第一次使用時，從個人版選「安裝內建捷徑」，在分享選單選捷徑，或先儲存至「檔案」再開啟。加入後，選同步起始時間，允許捷徑讀取待同步紀錄。
-3. 點「立即同步水分」，首次執行時授權寫入水分。若中途取消，重試前先確認「健康」最後一筆以免重複。
-
-個人捷徑依賴重簽後的 App ID。Codemagic 個人版需要 App 專屬的 `vitaday_water` 群組與 `VITADAY_WATER_RESOURCE` 保護值。建置時驗證檔案後才封裝。其他環境可在不提供此值的情況下使用已安裝的同名捷徑。不要在公開儲存庫提交個人簽署的捷徑或該變數。
-
-## COROS 健康與恢復
-
-從「紀錄 → COROS 健康與恢復」查看每日數據，也可從「今日」或「我的 → COROS 訓練」進入。先連結 COROS，手錶同步到 COROS 後再開啟 VitaDay。主畫面小工具需要 App Groups。
-
-- 夜間 HRV 使用 COROS 官方評估的平均值、個人基準、正常範圍和評價。睡眠與 HRV 都以醒來日期為準。缺值顯示「—」，不以日常基準或前一天數字代替。
-- 可查看日間與睡眠心率、靜息心率、壓力分布、步數、熱量、運動時間、睡眠、體重、訓練負荷與恢復。切換日期與 7／30 天圖表可回看不同指標。
-- 「最新狀態」包含目前恢復時間、VO₂max、跑步能力、閾值及賽事預測等可用欄位。這些快照不會隨歷史日期變動。部分查詢失敗會保留已同步資料，頁面底部可查看各來源更新時間。
-- 第一次健康同步會嘗試取得近 30 天，其中 HRV 分批讀取。平時更新近 7 天，體重讀取近一年。自動健康更新間隔約 15 分鐘，需 App 回到前景，也可手動同步。中斷時可在健康頁底部重新同步歷史。
-- 點當日明細可查睡眠階段、夜間 HRV 逐筆數值、心率、壓力與健康測量。呼吸與血氧需有對應健康測量紀錄。進入已同步的活動可查摘要、完整數據、分圈、最後 5 分鐘與標記。課表有識別碼時可查課程。
-- 個人紀錄、課程庫、計畫庫、裝置、路線、地圖標記、個人資料與生理週期等明細按需連線查詢，使用 COROS 回傳原文。可複製清單上的計畫或課程 ID 查細節。路線顯示清單，沒有內建地圖導覽。
-- 僅能讀取帳號與裝置透過 COROS MCP 開放的資料。詳細報表不存入 JSON。每日健康摘要與最新狀態會隨本機完整備份匯出，分享前請留意隱私。專案不含個人同步紀錄或登入憑證。
-
-## 同步 COROS
-
-在「我的 → COROS 訓練」點「連結 COROS」。完成瀏覽器授權後回到 VitaDay。之後每次開啟 App 或切回前景，都會自動更新課表、活動和睡眠。也可在同一頁點「立即同步」。
-
-每次開啟 App 會更新課表和近期的活動與睡眠。首次同步會先讀取最近 30 天，再分批補抓歷史活動與睡眠。中斷時，下次會從儲存的進度接續。平時會重查最近 7 天，補上晚傳的紀錄。睡眠依 COROS 的起床日期整理，活動依 ID 更新，跑量只計一次。已匯入的歷史可在「我的 → COROS 訓練」查看。 [COROS 同步資料說明](https://github.com/coroslab/COROS-MCP/blob/main/docs/en/tools.md)
-
-## 進階建置
-
-<details>
-<summary>Mac 本機建置或直接使用 HealthKit</summary>
-
-**Mac 本機建置**　安裝 Xcode 27 和 XcodeGen（`brew install xcodegen`），執行 `bash scripts/build.sh`，輸出 `dist/VitaDay.ipa`。
-
-**另用 Apple 憑證與描述檔簽署的進階方式**
-
-1. 用支援 HealthKit 和 App Groups 的 Apple Developer Program 團隊建立兩個 App ID，分別對應 `project.yml` 的主 App 和小工具。兩個目標使用同一個 App Group，主 App 另外啟用 HealthKit。
-2. 為主 App 和小工具各建立一份包含目標裝置的 Development 或 Ad Hoc 描述檔，搭配同一張簽署憑證。在 GitHub 的 **Settings → Secrets and variables → Actions** 加入下列 Secrets。
-
-   | Secret | 內容 |
-   | --- | --- |
-   | `VITADAY_CERTIFICATE_BASE64` | 包含私鑰的簽署憑證 `.p12`，轉成 Base64 |
-   | `VITADAY_CERTIFICATE_PASSWORD` | `.p12` 匯出密碼 |
-   | `VITADAY_APP_PROFILE_BASE64` | 主 App 描述檔，轉成 Base64 |
-   | `VITADAY_WIDGET_PROFILE_BASE64` | 小工具描述檔，轉成 Base64 |
-
-3. 執行 **Build iOS IPA** 時勾選 `sign_ipa`，下載 `VitaDay-Signed-IPA` 並保留原簽章安裝。若缺少簽署資料，可在該次執行的 Summary 查看，Actions 會改產生 `VitaDay-IPA`。
-4. 安裝後，到「飲水」或「我的」點「同步飲水到 Apple 健康」，允許寫入水分。
-
-在 Mac 上可用 `xcodegen generate --spec project-signed.yml` 產生支援 HealthKit 的 Xcode 專案。 [Apple 的 HealthKit 設定說明](https://developer.apple.com/documentation/xcode/configuring-healthkit-access)
-
-</details>
-
-作者為 Jescal Lin 與 GPT-6.2。
+助理短句以繁中意譯和觀念整理呈現。[基普喬格](https://www.youtube.com/watch?v=Eyh5B3ihD7U) · [大迫傑](https://www.sakaimed.co.jp/advance/interview/osakosuguru-2/) · [David Goggins](https://tim.blog/2022/10/29/insights-from-dr-matthew-walker-adam-grant-atul-gawande-diana-chapman-and-rich-roll-david-goggins-transcript/) · [James Clear](https://jamesclear.com/quotes/from-atomic-habits-2) · [成長心態](https://ctl.stanford.edu/students/growth-mindset)

@@ -1,0 +1,141 @@
+package com.dailyritual.personal;
+import android.app.*;
+import android.os.*;
+import android.content.*;
+import android.net.Uri;
+import android.webkit.*;
+import android.graphics.Color;
+import android.view.*;
+import android.util.AtomicFile;
+import android.security.keystore.*;
+import java.nio.charset.StandardCharsets;
+import java.io.*;
+import java.net.*;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.time.*;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+import org.json.*;
+
+public class MainActivity extends Activity {
+ WebView web; AtomicFile state; String exporting,mode;
+ final ExecutorService pool=Executors.newFixedThreadPool(4);
+ static final String origin="https://appassets.androidplatform.net/";
+ static final String[] hp={"android.permission.health.READ_EXERCISE","android.permission.health.READ_DISTANCE","android.permission.health.READ_SLEEP"};
+ static final Set<String> hosts=new HashSet<>(Arrays.asList("personal.connectapi.garmin.com","www.googleapis.com","www.youtube.com","mcp.coros.com","mcpus.coros.com","mcpeu.coros.com","mcpcn.coros.com"));
+ @Override public void onCreate(Bundle b){
+  super.onCreate(b);
+  if("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE".equals(getIntent().getAction())||Intent.ACTION_VIEW_PERMISSION_USAGE.equals(getIntent().getAction())){
+   new AlertDialog.Builder(this).setTitle("VitaDay 健康資料").setMessage("僅於你點同步時讀取近 30 天跑步、里程與睡眠，在本機呈現趨勢及配速建議。不提供給廣告商。可從 Health Connect 撤銷授權。").setPositiveButton("完成",(d,w)->finish()).setOnCancelListener(d->finish()).show();return;
+  }
+  state=new AtomicFile(new File(getFilesDir(),"mobile.json"));
+  web=new WebView(this);web.setBackgroundColor(Color.rgb(11,24,26));setContentView(web);
+  if(Build.VERSION.SDK_INT>=30)web.setOnApplyWindowInsetsListener((v,in)->{
+   android.graphics.Insets m=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+   v.setPadding(m.left,m.top,m.right,m.bottom);return in;
+  });
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+  web.setWebChromeClient(new WebChromeClient());
+  // Only the top-level locally bundled page gets this port, never a player frame.
+  web.setWebViewClient(new WebViewClient(){
+   public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+    if(!r.isForMainFrame())return false;
+    if(r.hasGesture())open(r.getUrl());return true;
+   }
+   public void onPageFinished(WebView v,String url){
+    if(!origin.equals(url)&&!"about:blank".equals(url))return;
+    WebMessagePort[] ports=web.createWebMessageChannel();
+    ports[0].setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
+     public void onMessage(WebMessagePort port,WebMessage msg){handle(msg.getData());}
+    });
+    web.postWebMessage(new WebMessage("vita-init",new WebMessagePort[]{ports[1]}),Uri.parse(origin));
+   }
+  });
+  try{web.loadDataWithBaseURL(origin,read(getAssets().open("Vita.html")),"text/html","UTF-8",origin);}catch(Exception e){toast("無法讀取畫面");}
+ }
+ void open(Uri u){
+  String h=u.getHost();
+  if("https".equals(u.getScheme())&&h!=null&&(h.equals("coros.com")||h.endsWith(".coros.com")||h.equals("developer.garmin.com")||h.equals("www.youtube.com")||h.equals("youtu.be"))){
+   try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception ex){toast("請先安裝瀏覽器");}
+  }
+ }
+ void js(String script){runOnUiThread(()->{if(web!=null&&!isDestroyed())web.evaluateJavascript(script,null);});}
+ void toast(String s){js("toast("+JSONObject.quote(s)+")");}
+ void reply(String k,Object r,String error){
+  js("response("+JSONObject.quote(k)+","+(r instanceof JSONObject?r.toString():JSONObject.quote(String.valueOf(r)))+","+JSONObject.quote(error)+")");
+ }
+ static String read(InputStream in)throws Exception{
+  try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+   byte[] buf=new byte[16384];int n;
+   while((n=stream.read(buf))!=-1){out.write(buf,0,n);if(out.size()>25000000)throw new IOException();}
+   return out.toString("UTF-8");
+  }
+ }
+ static String enc(byte[] b){return android.util.Base64.encodeToString(b,11);}
+ static byte[] dec(String b){return android.util.Base64.decode(b,11);}
+ static String random(){byte[] b=new byte[48];new SecureRandom().nextBytes(b);return enc(b);}
+ String secret(JSONObject m)throws Exception{
+  String n=m.getString("name");if(!n.equals("coros")&&!n.equals("garmin"))throw new IOException();
+  KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);String alias="vitaday.watch.v1";
+  if(!ks.containsAlias(alias)){
+   KeyGenerator gen=KeyGenerator.getInstance("AES","AndroidKeyStore");
+   gen.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());gen.generateKey();
+  }
+  Key key=ks.getKey(alias,null);Cipher c=Cipher.getInstance("AES/GCM/NoPadding");SharedPreferences p=getSharedPreferences("link",0);
+  if(m.has("value")){
+   c.init(Cipher.ENCRYPT_MODE,key);String val=m.getString("value");
+   p.edit().putString(n,enc(c.getIV())+"."+enc(c.doFinal(val.getBytes("UTF-8")))).apply();return "";
+  }
+  String stored=p.getString(n,"");if(stored.isEmpty())return "";
+  String[] both=stored.split("\\.");c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,dec(both[0])));
+  return new String(c.doFinal(dec(both[1])),"UTF-8");
+ }
+ JSONObject net(JSONObject m)throws Exception{
+  URL u=new URL(m.getString("url"));
+  if(!"https".equals(u.getProtocol())||!hosts.contains(u.getHost())||u.getPort()!=-1||u.getUserInfo()!=null)throw new IOException();
+  HttpURLConnection c=(HttpURLConnection)u.openConnection();c.setConnectTimeout(12000);c.setReadTimeout(30000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+  try{
+   c.setRequestMethod(m.optString("method","GET"));
+   JSONObject h=m.optJSONObject("headers");
+   if(h!=null)for(Iterator<String> i=h.keys();i.hasNext();){String k=i.next();if(Arrays.asList("Authorization","Accept","Content-Type","X-Poll-Token","Mcp-Session-Id","MCP-Protocol-Version").contains(k))c.setRequestProperty(k,h.getString(k));}
+   String b=m.optString("body","");if(!b.isEmpty()){c.setDoOutput(true);try(OutputStream out=c.getOutputStream()){out.write(b.getBytes("UTF-8"));}}
+   int code=c.getResponseCode();return new JSONObject().put("status",code).put("location",c.getHeaderField("Location")).put("session",c.getHeaderField("Mcp-Session-Id")).put("body",code>=300?"":read(c.getInputStream()));
+  }finally{c.disconnect();}
+ }
+ void handle(String input){
+  try{
+   JSONObject m=new JSONObject(input);String a=m.getString("action"),k=m.optString("key");
+   switch(a){
+    case "ready":
+     String prior=state.getBaseFile().exists()?new JSONObject(new String(state.readFully(),"UTF-8")).toString():"{}";
+     js("boot("+prior+")");break;
+    case "save":{
+     byte[] bytes=m.getString("text").getBytes("UTF-8");FileOutputStream out=state.startWrite();
+     try{out.write(bytes);state.finishWrite(out);}catch(Exception e){state.failWrite(out);throw e;}break;}
+    case "net":pool.execute(()->{try{reply(k,net(m),"");}catch(Exception e){reply(k,"","無法連線");}});break;
+    case "pkce":{String v=random();reply(k,new JSONObject().put("verifier",v).put("challenge",enc(MessageDigest.getInstance("SHA-256").digest(v.getBytes("UTF-8")))).put("state",random()),"");break;}
+    case "secret":reply(k,secret(m),"");break;
+    case "open":open(Uri.parse(m.getString("url")));break;
+    case "exit":finish();break;
+    case "export":exporting=m.getString("text");startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"VitaDay-Courses.json"),40);break;
+    case "file":mode=m.getString("mode");startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),41);break;
+    case "health":
+     if(Build.VERSION.SDK_INT<34){toast("Health Connect 讀取需 Android 14 以上。仍可直接連結手錶。");break;}
+     if(Arrays.stream(hp).anyMatch(p->checkSelfPermission(p)!=0))requestPermissions(hp,44);else new HealthReader(this).sync();break;
+   }
+  }catch(Exception e){toast("資料讀取或儲存失敗");}
+ }
+ @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==44&&Build.VERSION.SDK_INT>=34){if(Arrays.stream(hp).allMatch(x->checkSelfPermission(x)==0))new HealthReader(this).sync();else toast("需要授權運動、距離和睡眠資料。");}}
+ @Override protected void onActivityResult(int r,int result,Intent intent){
+  super.onActivityResult(r,result,intent);if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
+  try{
+   if(r==40&&exporting!=null){try(OutputStream out=getContentResolver().openOutputStream(intent.getData())){out.write(exporting.getBytes("UTF-8"));}toast("課表已匯出");}
+   if(r==41)js("fromFile("+JSONObject.quote(mode)+","+JSONObject.quote(read(getContentResolver().openInputStream(intent.getData())))+")");
+  }catch(Exception e){toast("檔案讀寫失敗");}
+ }
+ @Override public void onBackPressed(){if(web!=null)js("nativeBack()");else super.onBackPressed();}
+ @Override protected void onDestroy(){pool.shutdownNow();if(web!=null)web.destroy();super.onDestroy();}
+}
