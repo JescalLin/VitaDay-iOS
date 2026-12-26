@@ -3,16 +3,16 @@ import SwiftUI
 import UIKit
 
 extension Color {
-    static let vitaInk = Color(red: 0.045, green: 0.18, blue: 0.20)
-    static let vitaLime = Color(red: 0.81, green: 0.96, blue: 0.56)
-    static let vitaPine = Color(red: 0.035, green: 0.36, blue: 0.30)
-    static let ritualMint = Color(red: 0.76, green: 0.93, blue: 0.83)
-    static let ritualGreen = adaptive(0x096650, 0x8EE4BC)
+    static let vitaInk = Color(red: 0.07, green: 0.08, blue: 0.19)
+    static let vitaLime = Color(red: 0.99, green: 0.75, blue: 0.48)
+    static let vitaPine = Color(red: 0.26, green: 0.25, blue: 0.65)
+    static let ritualMint = Color(red: 0.78, green: 0.79, blue: 1.0)
+    static let ritualGreen = adaptive(0x4238B2, 0xB1B4FF)
     static let hydrationBlue = adaptive(0x126299, 0x7ACDFF)
     static let vitaCoral = adaptive(0xB64229, 0xFFA187)
     static let vitaPurple = adaptive(0x6853A3, 0xC7B3FF)
-    static let vitaPaper = adaptive(0xF2F6F4, 0x0B1618)
-    static let vitaSurface = adaptive(0xFFFFFF, 0x152529)
+    static let vitaPaper = adaptive(0xF4F4FF, 0x0D1020)
+    static let vitaSurface = adaptive(0xFFFFFF, 0x191D33)
 
     private static func adaptive(_ day: Int, _ night: Int) -> Color {
         Color(uiColor: UIColor { traits in
@@ -92,7 +92,7 @@ struct VitaLandscape: View {
                 path.addCurve(to: CGPoint(x: w, y: h * 0.34 + offset),
                               control1: CGPoint(x: w * 0.44, y: h * (i % 2 == 0 ? 0.92 : 0.48) + offset),
                               control2: CGPoint(x: w * 0.68, y: h * (i % 2 == 0 ? 0.20 : 0.94) + offset))
-                let color = water ? Color.cyan : Color.mint
+                let color = water ? Color.cyan : Color.indigo
                 context.stroke(path, with: .color(color.opacity(0.35)), lineWidth: 1)
                 path.addLine(to: CGPoint(x: w, y: h * 1.4))
                 path.addLine(to: CGPoint(x: 0, y: h * 1.4))
