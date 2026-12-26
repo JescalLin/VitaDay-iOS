@@ -37,7 +37,7 @@ struct CheckInWidgetEntry: TimelineEntry {
             return
         case .training:
             training = plan.workoutArrangement(on: date)
-            finished = plan.workoutCheckIns[Plan.key(date)] != nil
+            finished = plan.didCompleteWorkout(on:date) || MobileSummary.checked(on:date)
             if let next = Calendar.current.date(byAdding: .day, value: 1, to: date) {
                 tomorrow = plan.workoutArrangement(on: next).title
             }

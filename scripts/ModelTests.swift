@@ -27,6 +27,14 @@ import Foundation
         try testWellnessBackupsAndCOROS()
         try testCOROSSleepSync()
         try testWorkoutCheckInsAndHistory(today: monday)
+        var check = Plan.template
+        let previous = Date().addingTimeInterval(-86400 * 10)
+        let run = COROSWorkout(id:"test-run", date:Plan.key(previous), name:"跑步", distanceKM:3, sportType:100)
+        check.corosTraining.scheduled = [run]
+        check.corosTraining.completed = [COROSWorkout(id:"test-ride",date:Plan.key(previous),name:"自行車",distanceKM:5,sportType:200)]
+        precondition(!check.didCompleteWorkout(on:previous))
+        check.corosTraining.completed.append(run)
+        precondition(check.didCompleteWorkout(on:previous) && check.workoutCheckIns.isEmpty)
         try testHealthReports()
         try testInBodyReports()
         try testOperation66()

@@ -16,6 +16,11 @@ enum MobileSummary {
         guard let url = location, let d = try? JSONSerialization.data(withJSONObject:snapshot) else { return }
         try? d.write(to:url,options:.atomic)
     }
+    static func checked(on date: Date) -> Bool {
+        guard let url = location, let data = try? Data(contentsOf:url),
+              let values = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { return false }
+        return values["workoutDone"] as? String == Plan.key(date)
+    }
     static func applying(to original: Plan) -> Plan {
         guard let url = location, let bytes = try? Data(contentsOf:url),
               let o = try? JSONSerialization.jsonObject(with:bytes) as? [String:Any] else { return original }

@@ -1,6 +1,6 @@
 workflows:
   vitaday-ipa:
-    name: VitaDay v20 Sport - IPA and APK
+    name: VitaDay v21 Sport - IPA and APK
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
@@ -25,6 +25,8 @@ workflows:
         script: |
           set -e
           bash scripts/check.sh
+          swiftc scripts/LayoutTests.swift -o "$TMPDIR/layout-tests"
+          "$TMPDIR/layout-tests"
           swiftc App/StrideMetrics.swift StrideTests.swift -o "$TMPDIR/stride-tests"
           "$TMPDIR/stride-tests"
       - name: Build iPhone IPA
@@ -38,7 +40,7 @@ workflows:
       - dist/VitaDay.ipa
       - dist/VitaDay.apk
   vitaday-android:
-    name: VitaDay v20 Sport - Android only
+    name: VitaDay v21 Sport - Android only
     instance_type: linux_x2
     max_build_duration: 20
     scripts:

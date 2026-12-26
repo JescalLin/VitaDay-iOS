@@ -11,6 +11,8 @@ import UniformTypeIdentifiers
     var mode = ""
     var snapshot: () -> [String:Any] = { [:] }
     weak var browser: WKWebView?
+    weak var store: Store?
+    private var pendingWater = false
     var ready = false
     var source = "COROS"
     var prefs = [String:Bool]()
@@ -30,7 +32,9 @@ import UniformTypeIdentifiers
     }
     func open(_ route: RitualDestination) {
         switch route {
-        case .water: if prefs["water"] != false { panel = "water" }
+        case .water:
+            if !ready { pendingWater = true }
+            else if prefs["water"] != false { script("go",["water"]) }
         case .races: panel = "race"
         case .challenge: if prefs["boost"] != false { panel = "boost" }
         case .health: if ready { script("go",["record"]) }
@@ -111,6 +115,30 @@ import UniformTypeIdentifiers
             update(state)
             ready = true
             script("boot",[state,snapshot()])
+            if pendingWater {
+                pendingWater = false
+                open(.water)
+            }
+        case "drink":
+            guard ready, let store, let day = value["day"] as? String,
+                  let date = Plan.date(forKey:day), date <= Date() else { return }
+            let id = UUID(uuidString:value["id"] as? String ?? "")
+            switch value["op"] as? String {
+            case "add":
+                guard let id, Calendar.current.isDateInToday(date) else { reload(); return }
+                if !store.update({ plan in
+                    guard plan.hydration.log(presetID:id) else { throw PlanRepositoryError.changedDrink }
+                }) { script("toast",["無法儲存，請確認飲品設定。"]) }
+            case "remove":
+                guard let id else { return }
+                store.removeDrink(id:id,on:date)
+                if store.plan.hydration.entries(on:date).contains(where:{ $0.id == id }) {
+                    script("toast",["無法刪除飲水紀錄。"])
+                }
+            case "history": break
+            default: return
+            }
+            script("receiveWater",[store.plan.hydration.mobileDay(date)])
         case "save":
             guard ready, let data = (value["text"] as? String)?.data(using:.utf8),
                   let state = try? JSONSerialization.jsonObject(with:data) as? [String:Any] else { return }

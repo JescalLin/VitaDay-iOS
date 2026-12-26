@@ -837,6 +837,37 @@
         header button {padding:7px}
         .dailyBars small {font-size:10px}
       }
+      /* Keep WebKit's intrinsic date editor inside the form, even in narrow sheets. */
+      form,label,.stack>*,.grid>*,.dateBox {min-width:0;max-width:100%}
+      .dateBox {display:block;position:relative;height:48px;margin:5px 0 9px;border:1px solid #39393a;background:#101011;border-radius:14px;overflow:hidden}
+      .dateBox:focus-within {border-color:var(--m)}
+      input[type=date] {-webkit-appearance:none;appearance:none;box-sizing:border-box;min-width:0;min-inline-size:0;max-width:100%;padding-inline:0}
+      .dateBox input[type=date] {position:absolute;inset:0;width:100%;height:100%;padding:0;border:none;margin:0;font-size:16px;text-align:center;line-height:normal}
+      input[type=date]::-webkit-date-and-time-value {text-align:center;min-width:0;margin:0;line-height:normal}
+      dialog {overflow-y:auto;overscroll-behavior:contain}
+      .shoeActions {flex-wrap:wrap}
+      .shoeDates {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+      .danger {color:#ff8484;background:#402025}
+      .homeItem {min-width:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+      .homeItem>* {width:100%}
+      .homeItem img {-webkit-user-drag:none}
+      .homeItem.lifted {position:fixed;z-index:10;pointer-events:none;opacity:.95;border-radius:12px;outline:2px solid var(--m);box-shadow:0 8px 30px #000a}
+      .lifted button:active {transform:none}
+      .homeGap {border:2px dashed #48b9b5;background:#153231;border-radius:12px}
+      .reordering {overflow-anchor:none;overscroll-behavior:none}
+      .cardSwitch {position:relative;width:54px;background:transparent;padding:0}
+      .cardSwitch:before,.cardSwitch:after {content:"";display:block;position:absolute;border-radius:18px}
+      .cardSwitch:before {inset:7px 2px;background:#49494d}
+      .cardSwitch:after {inset:10px auto 10px 5px;width:24px;background:#fff}
+      .cardSwitch[aria-checked=true]:before {background:#149f98}
+      .cardSwitch[aria-checked=true]:after {left:25px}
+      .autoDone {color:#7eebe2;background:#183634;padding:12px;border-radius:10px;text-align:center;font-weight:600}
+      .week button.checked {position:relative}
+      .week button.checked:after {content:"✓";position:absolute;top:0;right:1px;font-weight:bold;font-size:10px;color:var(--m)}
+      .week button.cur.checked:after {color:#172828}
+      .quickDrink {padding:14px;background:#182833;text-align:left;overflow-wrap:anywhere}
+      .quickDrink small {color:#7acaff;margin-top:4px}
+      .drinkEntry {overflow-wrap:anywhere}
     </style>
   </head>
   <body>
@@ -962,6 +993,7 @@
           source: S.brand,
           runs,
           schedule,
+          workoutDone:checkedWorkout(today)?today:"",
           daily: { [today]: health(today) },
           hidden: Object.keys(S.features).filter((k) => !S.features[k]),
         });
@@ -984,6 +1016,7 @@
         return `<button type="button" class="${cl}" data-k="${k}" data-v="${esc(v)}">${t}</button>`;
       }
       function field(n, t, v = "", type = "text", extra = "") {
+        if(type==="date") return `<label>${t}<span class="dateBox"><input name="${n}" type="date" value="${esc(v)}" ${extra}></span></label>`;
         return `<label>${t}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
       }
       function select(n, t, a, cur) {
@@ -1009,7 +1042,9 @@
         tap = (t, k, v = "") => btn(t, k, v, "tap");
       function go(k, remember = true) {
         closeBox();
+        if(hold) endHold(true);
         if (remember && view !== k) backstack.push(view);
+        if(k==="water") drinkDate="";
         view = k;
         draw();
         window.scrollTo(0, 0);
@@ -1519,7 +1554,7 @@
         }
         if (ios) projectWidget();
         if (
-          !dlg.open &&
+          !hold && !dlg.open &&
           view !== "play" &&
           !document.activeElement.matches("input,select,textarea")
         )
@@ -1543,6 +1578,10 @@
         week = (d) => dates(shift(d, -wd(d)), 7),
         health = (d) => ({ ...db().daily[d], ...S.days[d] }),
         sleep = (d) => health(d).sleep || health(d).main;
+      // Reconcile on read, including past syncs. Never infer completion from a scheduled session.
+      const syncedRun = d => d<=today && Object.values(db().activities).some(
+        x=>x.day===d && x.run && (+x.km>0 || +x.sec>0));
+      const checkedWorkout = d => !!S.workDone?.[d] || syncedRun(d);
       function dayRuns(d) {
         return distance(d, d);
       }
@@ -1581,6 +1620,7 @@
                 r.run &&
                 r.gear &&
                 typeof r.gear === "string" &&
+                !S.ignoredGear?.includes(r.gear) &&
                 !S.assign[key]
               ) {
                 let shoe =
@@ -1758,7 +1798,7 @@
         let init = await call("initialize", {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "VitaDay", version: "1.20" },
+          clientInfo: { name: "VitaDay", version: "1.21" },
         });
         headers["MCP-Protocol-Version"] = init.protocolVersion;
         if (headers["Mcp-Session-Id"])
@@ -2103,7 +2143,6 @@
       function tired() {
         let h = health(today),
           last = allRuns().find(([, r]) => r.day === shift(today, -1));
-        if (S.unwell === today) return "今天回報不適";
         if (+h.rest > 0) return "恢復倒數還有 " + h.rest + " 小時";
         if (h.recovery != null && h.recovery < 60)
           return "恢復程度 " + h.recovery + "%";
@@ -2497,7 +2536,7 @@
             k,
           ) +
             (k
-              ? btn(r.retired ? "重新啟用" : "退役，保留紀錄", "retire", k)
+              ? btn(r.retired ? "重新啟用" : "退役，保留紀錄", "retire", k) + btn("刪除跑鞋","deleteShoe",k,"danger")
               : ""),
         );
       }
@@ -2584,11 +2623,11 @@
         finally { URL.revokeObjectURL(url); input.value=""; submit.disabled=false; }
       }
       function shoeFields(r) {
-        return '<div class="row"><div class="previewShoe">'+shoeImage(r.photo)+'</div>'+
+        return '<div class="row shoeActions"><div class="previewShoe">'+shoeImage(r.photo)+'</div>'+
           '<label class="upload">選擇照片<input type="file" accept="image/*" id="shoePhoto"></label>'+
           btn("移除照片","clearPhoto","","ghost")+'</div><input type="hidden" name="photo" value="'+esc(r.photo)+'">'+
           field("size","尺碼",r.size,"text",'placeholder="例如 US 9 或 27 cm" maxlength=30')+
-          '<div class="grid">'+field("start","開始使用日",r.start,"date")+field("end","停用日",r.end,"date")+'</div>'+
+          '<div class="shoeDates">'+field("start","開始使用日",r.start,"date")+field("end","停用日",r.end,"date")+'</div>'+
           sub("填入停用日後會保留歷史紀錄。")+
           '<div class="sports">'+sportNames.map(t=>'<label><input type="checkbox" name="sports" value="'+t+'" '+
             ((r.sports||["跑步"]).includes(t)?"checked":"")+'>'+t+'</label>').join("")+'</div>';
@@ -3280,7 +3319,7 @@
         boostDone = () =>
           ios ? N.boost : (S.boost?.[today] || []).length >= 3;
       function xp() {
-        let checks = [!!dayRuns(today) || !!S.workDone?.[today]];
+        let checks = [!!dayRuns(today) || checkedWorkout(today)];
         if (S.features.water)
           checks.push(waterTotal() >= (ios ? N.waterGoal : S.waterGoal));
         if (S.features.boost) checks.push(!!boostDone());
@@ -3301,18 +3340,17 @@
       }
       const titles = {
         race:"賽事倒數", week:"本週訓練", load:"訓練量評估", recovery:"體力恢復",
-        ability:"跑步能力", run:"運動與裝備", water:"飲水", supp:"保健品", boost:"升級加成",
+        ability:"跑步能力", water:"飲水", supp:"保健品", boost:"升級加成",
         avg:"心率", rhr:"靜息心率", stress:"壓力", sleep:"睡眠", hrv:"HRV 評估", coach:"運動助理"
       };
       const accents = {race:"#ff7751",load:"#ff8849",recovery:"#30ccca",ability:"#ffab31",
-        run:"#55d4a7",water:"#55bbff",supp:"#ba9cff",boost:"#ffbf4e",avg:"#ff6553",rhr:"#ff6553",
+        water:"#55bbff",supp:"#ba9cff",boost:"#ffbf4e",avg:"#ff6553",rhr:"#ff6553",
         stress:"#ffbf28",sleep:"#8682ff",hrv:"#13c8d3"};
       const marks = {
         race:"M5 21V3M5 4Q9 1 13 4T21 4V14Q17 17 13 14T5 14",
         load:"M3 20H21M5 16v-3m6 3V9m6 7V6M3 9l6-5 3 1 7-3",
         recovery:"M3 8a9 9 0 1 1 0 8M3 3v5h5M12 7v5l3 2",
         ability:"M14 4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M5 11l3-4h5l-3 6-3 4-5-2M10 13l5 2 3 6M13 7l3 4h5",
-        run:"M2 10l4-6 7 8 7 3q2 1 2 4H9l-7-6zM10 9l-2 2M13 12l-2 2",
         water:icons[3],supp:"M4 13L13 4a5 5 0 0 1 7 7l-9 9a5 5 0 0 1-7-7zM8 9l7 7",
         boost:"M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z",
         avg:"M12 21C-7 8 6-2 12 6c6-8 19 2 0 15ZM5 12h4l2-3 2 6 2-3h4",
@@ -3323,11 +3361,121 @@
         return `<span class="metricTitle" style="color:${accents[k]}"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="${marks[k]||marks.avg}"/></svg><b>${titles[k]}</b></span>`;
       }
       const orderKeys = () => [...new Set([...(S.homeOrder||[]),...Object.keys(titles)])].filter(k=>Object.hasOwn(titles,k));
+      const isHidden = key => S.hiddenCards?.includes(key) || false;
       function sortHome() {
-        modal("首頁卡片排序",orderKeys().map((k,i,a)=>row(titles[k],
-          (i ? btn("↑","earlier",k):"")+(i<a.length-1?btn("↓","later",k):""))).join("")+
+        modal("首頁卡片",sub("在首頁長按卡片，上下拖曳即可排序。隱藏卡片會保留紀錄與打卡設定。")+
+          orderKeys().map(k=>row(titles[k]+(S.features[k]===false ? sub("功能已停用，請至「我的」開啟"):""),
+            `<button type="button" role="switch" aria-checked="${!isHidden(k)}" aria-label="顯示${titles[k]}" data-k="toggleCard" data-v="${k}" class="cardSwitch"></button>`)).join("")+
           row(btn("恢復預設","resetCards"),btn("完成","close","","cta")));
       }
+      function toggleCard(key) {
+        if (!Object.hasOwn(titles,key)) return;
+        const hidden=new Set(S.hiddenCards||[]);
+        if (hidden.has(key)) hidden.delete(key); else hidden.add(key);
+        S.hiddenCards=[...hidden];
+        save();
+        draw();
+      }
+      // Keep hidden and unavailable cards in their existing slots.
+      function storeOrder(visible) {
+        const present=new Set(visible);
+        const all=orderKeys();
+        if (present.size!==visible.length || !visible.every(k=>all.includes(k))) return;
+        let next=0;
+        S.homeOrder=all.map(k=>present.has(k)?visible[next++]:k);
+        save();
+      }
+      let hold=null, blockTapUntil=0;
+      function startHold(target,point,touch) {
+        if(hold) endHold(true);
+        const node=target.closest("[data-home]");
+        if(view!=="home" || dlg.open || !node) return;
+        const item=hold={node,touch,x:point.clientX,y:point.clientY,start:point.clientY};
+        item.timer=setTimeout(()=>liftCard(item),400);
+      }
+      function liftCard(item) {
+        const {node}=item;
+        if(hold!==item || !node.isConnected) return;
+        const rect=node.getBoundingClientRect();
+        const gap=document.createElement("div");
+        gap.className="homeGap";
+        gap.style.height=rect.height+"px";
+        item.gap=gap;
+        item.grip=item.y-rect.top;
+        item.min=$("header").getBoundingClientRect().bottom;
+        item.max=$("#nav").getBoundingClientRect().top;
+        node.before(gap);
+        node.classList.add("lifted");
+        Object.assign(node.style,{left:rect.left+"px",width:rect.width+"px",top:rect.top+"px"});
+        document.body.classList.add("reordering");
+        item.frame=requestAnimationFrame(dragFrame);
+      }
+      function dragFrame() {
+        const item=hold;
+        if(!item?.gap) return;
+        const {gap,node,y,min,max}=item;
+        if(item.moved) {
+          const speed=y<min+46?-Math.min(15,(min+46-y)/4):y>max-46?Math.min(15,(y-max+46)/4):0;
+          if(speed) window.scrollBy(0,speed);
+          node.style.top=(y-item.grip)+"px";
+          const next=gap.nextElementSibling, prev=gap.previousElementSibling;
+          // The lifted original stays attached so WebKit keeps the touch target.
+          const above=prev===node?node.previousElementSibling:prev;
+          const below=next===node?node.nextElementSibling:next;
+          if(above && y<above.getBoundingClientRect().bottom-Math.min(above.offsetHeight/2,60)) above.before(gap);
+          else if(below && y>below.getBoundingClientRect().top+Math.min(below.offsetHeight/2,60)) below.after(gap);
+        }
+        item.frame=requestAnimationFrame(dragFrame);
+      }
+      function moveHold(e,p) {
+        if(!hold) return;
+        if(!hold.gap) {
+          if(Math.hypot(p.clientX-hold.x,p.clientY-hold.start)>8) endHold(true);
+          return;
+        }
+        if(e.cancelable) e.preventDefault();
+        hold.y=p.clientY;
+        if(Math.abs(hold.y-hold.start)>5) hold.moved=true;
+      }
+      function endHold(cancel=false,e) {
+        if(!hold) return;
+        const {node,gap,timer,frame,moved}=hold;
+        hold=null;
+        clearTimeout(timer);
+        if(!gap) return;
+        if(e?.cancelable) e.preventDefault();
+        cancelAnimationFrame(frame);
+        blockTapUntil=Date.now()+400;
+        node.classList.remove("lifted");
+        node.removeAttribute("style");
+        document.body.classList.remove("reordering");
+        if(!cancel && moved) {
+          gap.replaceWith(node);
+          storeOrder([...node.parentElement.children].map(el=>el.dataset.home));
+          toast("已儲存順序");
+        } else {
+          gap.remove();
+          if(!cancel) modal(titles[node.dataset.home],sub("長按後直接上下拖曳，即可移動卡片。")+
+            btn("隱藏這張卡片","hideCard",node.dataset.home)+btn("管理所有卡片","sortHome"));
+        }
+      }
+      document.addEventListener("touchstart",e=>{
+        if(e.touches.length!==1) return endHold(true);
+        startHold(e.target,e.touches[0],true);
+      },{passive:true});
+      document.addEventListener("touchmove",e=>{
+        if(hold?.touch && e.touches.length===1) moveHold(e,e.touches[0]);
+      },{passive:false});
+      document.addEventListener("touchend",e=>{if(hold?.touch) endHold(false,e);},{passive:false});
+      document.addEventListener("touchcancel",()=>endHold(true));
+      document.addEventListener("mousedown",e=>{
+        if(e.button===0 && !hold && Date.now()>blockTapUntil) startHold(e.target,e,false);
+      });
+      document.addEventListener("mousemove",e=>{if(hold&&!hold.touch) moveHold(e,e)});
+      document.addEventListener("mouseup",e=>{if(hold&&!hold.touch) endHold(false,e)});
+      document.addEventListener("contextmenu",e=>{if(e.target.closest("[data-home]")) e.preventDefault()});
+      document.addEventListener("keydown",e=>{if(e.key==="Escape") endHold(true)});
+      window.addEventListener("blur",()=>endHold(true));
       function gauge(v,c) {
         const p=Math.min(1,Math.max(0,v/100));
         return `<svg viewBox="0 0 142 82"><path d="M7 71a64 64 0 0 1 128 0" stroke="#363638" stroke-width="6" fill="none" stroke-linecap="round"/>
@@ -3431,8 +3579,6 @@
         const cards=metricCards();
         cards.race=btn(labelFor("race")+row('<h2>'+esc(race?.name||"新增下一場賽事")+'</h2>'+sub(race?.day||"設定日期與目標"),
           '<div class="countdown">'+(race?days?'<strong>'+days+'</strong> 天':"今天":"＋")+'</div>'),"tool","race","metric race");
-        cards.run=btn(labelFor("run")+row("<strong>"+dayRuns(today)+"</strong> km"+sub("使用中 "+shoes().length+" 雙 · 活動配鞋 ›"),
-          dailyBars(dates(shift(today,-6),7).map(dayRuns),accents.run)),"go","gear","metric");
         const progress=(k,n,total,extra)=>btn(labelFor(k)+row('<strong>'+n+'</strong><span class="unit"> / '+total+extra+'</span>',
           sub(total?Math.round(100*n/total)+"%":"尚未安排"))+bar(n/Math.max(1,total)),"tool",k,"metric "+k);
         if(S.features.water) cards.water=progress("water",waterTotal(),ios?N.waterGoal:S.waterGoal," ml");
@@ -3471,15 +3617,19 @@
                     "day",
                     d,
                     (d === today ? "cur " : "") +
+                      (checkedWorkout(d)?"checked ":"")+
                       (lessons(d).length || dayRuns(d) ? "has" : ""),
                   ),
                 )
                 .join("") +
               "</div>" +
-              sub("▶ 已排影片　·　點日期查看訓練與配鞋") +
+              sub("✓ 已完成　▶ 已排影片　·　點日期看詳情") +
               lessons(today).map(x=>videoRow(x,false,today)).join(""),
           );
-        return orderKeys().map(k=>cards[k]||"").join("")+btn("編輯首頁卡片","sortHome");
+        const items=orderKeys().filter(k=>cards[k]&&!isHidden(k)).map(k=>
+          `<div class="homeItem" data-home="${k}">${cards[k]}</div>`);
+        return '<div class="stack" id="homeList">'+items.join("")+'</div>'+
+          sub(items.length?"長按卡片上下拖曳排序，放開可選擇隱藏。":"目前沒有顯示卡片。")+btn("編輯首頁卡片","sortHome");
       }
       function chart() {
         let ds = dates(shift(today, 1 - period), period),
@@ -3575,7 +3725,7 @@
                       ),
                     "focus",
                     d,
-                    d === dateFocus ? "cur" : v ? "has" : "",
+                    (checkedWorkout(d)?"checked ":"")+(d === dateFocus ? "cur" : v ? "has" : ""),
                   );
                 })
                 .join("") +
@@ -3607,7 +3757,9 @@
             head(d, btn("改課", "adjust", d)) +
               details(t) +
               (d === today && tired() ? sub("建議先休息。" + tired()) : "") +
-              (t && d <= today
+              (syncedRun(d)
+                ? '<div class="autoDone">✓ 已完成 · '+esc(brand())+' 自動打卡</div>'
+                : t && d <= today
                 ? btn(
                     S.workDone?.[d] ? "取消完成" : "標記已完成",
                     "workDone",
@@ -3706,11 +3858,7 @@
             head("訓練工具") +
               tap("跑鞋裝備 · " + shoes().length + " 雙", "go", "gear") +
               tap("影片跟練 · " + S.lessons.length + " 堂", "go", "video") +
-              tap(brand() + " · 手錶資料", "go", "watch") +
-              btn(
-                S.unwell === today ? "取消今日不適" : "今天身體不適，優先休息",
-                "feel",
-              ),
+              tap(brand() + " · 手錶資料", "go", "watch"),
           ) +
           card(
             head("未來 7 天") +
@@ -3750,7 +3898,7 @@
           card(
             head("本機工具") +
               tap("裝備紀錄 · 跑鞋", "go", "gear") +
-              tap("首頁卡片排序", "sortHome") +
+              tap("首頁卡片顯示與排序", "sortHome") +
               tap("身體紀錄", "tool", "body") +
               tap("賽事倒數", "tool", "race") +
               (ios
@@ -3765,7 +3913,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.20 (23)　資料保存在本機。播放、手錶授權和同步需要網路。",
+                "VitaDay · 1.21 (24)　資料保存在本機。播放、手錶授權和同步需要網路。",
               ),
           )
         );
@@ -3775,7 +3923,41 @@
           ?.filter((x) => x.day >= today)
           .sort((a, b) => a.day.localeCompare(b.day))[0];
       }
+      let drinkDate="", historyWater=null;
+      function receiveWater(data) {
+        if(data.day===today) {
+          N.hydration=data;
+          N.water=data.total;
+          N.waterGoal=data.goal;
+        } else if(data.day===drinkDate) historyWater=data;
+        if(view==="water" && data.day===(drinkDate||today)) draw();
+        else if(view==="home" && !hold && !dlg.open) draw();
+      }
+      function selectWater(day) {
+        drinkDate=day && day<today ? day : "";
+        historyWater=null;
+        if(drinkDate) send("drink",{op:"history",day:drinkDate});
+        draw();
+      }
+      function waterPage() {
+        const day=drinkDate||today, data=drinkDate?historyWater:N.hydration;
+        const date=field("drinkDate","紀錄日期",day,"date",'max="'+today+'"')+
+          (drinkDate?btn("回到今天","waterToday"):"");
+        if(!data) return card(date+sub("正在讀取飲水紀錄…"));
+        const {total,goal,entries,presets}=data;
+        const left=goal-total;
+        return '<section class="stack metric water">'+head(drinkDate?"當日累計":"今日飲水",
+          tag(drinkDate?day:left>0?"還差 "+left+" mL":"已達成目標"))+
+          '<div><strong>'+total+'</strong> <span class="unit">/ '+goal+' mL</span></div>'+bar(total/goal)+'</section>'+
+          (!drinkDate?card(head("快速打卡",btn("飲品與容量","native","presets","ghost"))+
+            (presets.length?'<div class="grid">'+presets.map(p=>btn(esc(p.name)+sub("＋ "+p.ml+" mL"),"logDrink",p.id,"quickDrink")).join("")+"</div>":sub("請先新增飲品。"))):"")+
+          card(head("飲水紀錄")+date+(entries.length?entries.map(r=>row('<div class="drinkEntry">'+esc(r.name)+sub(r.time+" · "+r.ml+" mL")+'</div>',
+            btn("刪除","askDrink",r.id,"ghost"))).join(""):sub("這天還沒有飲水紀錄。")))+
+          card(tap("提醒設定","native","drinkReminder")+tap("水份同步","native","drinkSync"));
+      }
+
       function other() {
+        if(ios && view==="water") return waterPage();
         if (view === "water")
           return card(
             head("今日累計", tag(waterTotal() + " ml")) +
@@ -4015,7 +4197,7 @@
           "<header>" +
           title +
           (tabs.includes(view)
-            ? (view==="home"?btn("排序","sortHome","","ghost"):"")+btn(esc(busy || brand()) + " ›", "go", "watch")
+            ? (view==="home"?btn("編輯","sortHome","","ghost"):"")+btn(esc(busy || brand()) + " ›", "go", "watch")
             : "<i></i>") +
           '</header><div class="stack">' +
           (["train","video"].includes(view) ? '<div class="segments">'+
@@ -4050,28 +4232,31 @@
           case "go":
             return go(v);
           case "sortHome": return sortHome();
-          case "earlier":
-          case "later": {
-            const keys=orderKeys(), i=keys.indexOf(v), j=i+(k==="earlier"?-1:1);
-            if (i<0 || !keys[j]) return;
-            [keys[i],keys[j]]=[keys[j],keys[i]];
-            S.homeOrder=keys;
-            const pos=dlg.scrollTop;
-            save(); draw(); sortHome();
-            dlg.scrollTop=pos;
+          case "toggleCard":
+            toggleCard(v);
+            dlg.querySelector('[data-v="'+v+'"]')?.setAttribute("aria-checked",String(!isHidden(v)));
             return;
-          }
-          case "resetCards": delete S.homeOrder; save(); draw(); return sortHome();
+          case "hideCard": closeBox(); return toggleCard(v);
+          case "resetCards": delete S.homeOrder; delete S.hiddenCards; save(); draw(); return sortHome();
           case "span": span=+v; offset=0; draw(); return;
           case "window": offset=Math.max(0,offset+(+v)); draw(); return;
           case "trend": metric=v; return go("record");
           case "switchTraining": return go(v,false);
           case "tab":
-            if (ios && v==="water") return send("native",{name:"water"});
             backstack = [];
             if (v === "home") reset();
             return go(v, false);
+          case "logDrink":
+            if(!drinkDate) send("drink",{op:"add",id:v,day:today});
+            return;
+          case "askDrink":
+            return modal("刪除這筆飲水紀錄？",btn("確認刪除","deleteDrink",v,"danger")+btn("取消","close"));
+          case "deleteDrink":
+            closeBox();
+            return send("drink",{op:"remove",id:v,day:drinkDate||today});
+          case "waterToday": return selectWater(today);
           case "tool":
+            if(v==="water") return go(v);
             if (ios) return send("native", { name: v });
             return go(v);
           case "native":
@@ -4126,9 +4311,6 @@
             break;
           case "manual":
             return manual(v);
-          case "feel":
-            S.unwell = S.unwell === today ? "" : today;
-            break;
           case "workDone":
             S.workDone ??= {};
             S.workDone[v] = !S.workDone[v];
@@ -4177,6 +4359,18 @@
             delete S.assign[a];
             break;
           }
+          case "deleteShoe":
+            if (!S.shoe[v]) return;
+            return modal("刪除跑鞋？",sub("將刪除「"+S.shoe[v].name+"」的設定、照片和配鞋關聯。跑步活動與距離會保留。")+
+              btn("確認刪除","confirmShoe",v,"danger")+btn("取消","shoe",v));
+          case "confirmShoe":
+            if (!Object.hasOwn(S.shoe,v)) return;
+            // Do not recreate deleted shoes when Garmin resends old activities.
+            if(Object.values(S.sources.Garmin?.activities||{}).some(r=>r.gear===S.shoe[v].name))
+              S.ignoredGear=[...new Set([...(S.ignoredGear||[]),S.shoe[v].name])];
+            delete S.shoe[v];
+            for(const [key,shoe] of Object.entries(S.assign)) if(shoe===v) delete S.assign[key];
+            break;
           case "retire":
             S.shoe[v].retired = !S.shoe[v].retired;
             S.shoe[v].end = S.shoe[v].retired ? today : "";
@@ -4431,6 +4625,7 @@
         commit();
       }
       document.addEventListener("click", (e) => {
+        if(Date.now()<blockTapUntil && !dlg.open) return;
         let b = e.target.closest("[data-k]");
         if (b) act(b.dataset.k, b.dataset.v);
       });
@@ -4451,6 +4646,7 @@
         if (e.target.closest(".pick")) updateCount();
       });
       document.addEventListener("change", (e) => {
+        if(e.target.name==="drinkDate") return selectWater(e.target.value);
         if (e.target.name === "fromRun" && e.target.value) {
           let x = allRuns().find(([k]) => k === e.target.value)?.[1],
             f = $("form[data-form=test]").elements;
@@ -4473,6 +4669,7 @@
         else send("exit");
       }
       document.addEventListener("visibilitychange", () => {
+        if(document.hidden) endHold(true);
         if (!document.hidden && today !== now()) {
           today = now();
           reset();

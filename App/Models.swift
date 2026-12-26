@@ -155,6 +155,20 @@ struct Plan: Codable {
         return DailyRecord(date: key, workout: workouts[day], entries: supplements.filter { $0.enabled && $0.days.contains(day) }.map { CheckEntry(item: $0) })
     }
 
+    static func hasRun(_ activities: [COROSWorkout], day key: String) -> Bool {
+        key <= Self.key(Date()) && activities.contains {
+            $0.date == key && $0.isRunning && (($0.distanceKM ?? 0) > 0 || ($0.durationSeconds ?? 0) > 0)
+        }
+    }
+
+    func hasSyncedRun(on date: Date) -> Bool {
+        Self.hasRun(corosTraining.completed, day: Self.key(date))
+    }
+
+    func didCompleteWorkout(on date: Date) -> Bool {
+        workoutCheckIns[Self.key(date)] != nil || hasSyncedRun(on:date)
+    }
+
     func workoutArrangement(on date: Date, useRecordedLocal: Bool = true) -> WorkoutArrangement {
         let key = Self.key(date)
         let scheduled = corosTraining.scheduled.filter { $0.date == key }
