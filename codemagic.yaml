@@ -1,6 +1,6 @@
 workflows:
   vitaday-ipa:
-    name: VitaDay v19 - STRIDE (sideload)
+    name: VitaDay v19 - App Only (sideload)
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
@@ -18,10 +18,10 @@ workflows:
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
       - name: Run source and model checks
         script: bash scripts/check.sh
-      - name: Check STRIDE paces and YouTube links
+      - name: Check local login, courses, Garmin TCX and paces
         script: |
           set -e
-          swiftc App/StrideMetrics.swift StrideTests.swift -o "$TMPDIR/stride-tests"
+          swiftc App/StrideMetrics.swift App/StrideAccess.swift StrideTests.swift -o "$TMPDIR/stride-tests"
           "$TMPDIR/stride-tests"
       - name: Build device IPA
         script: bash scripts/build.sh
