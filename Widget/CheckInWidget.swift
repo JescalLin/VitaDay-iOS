@@ -71,7 +71,7 @@ struct CheckInTimeline: TimelineProvider {
         demo.challenges = [Operation66(start: now, tasks: Operation66.defaults)]
         demo.workouts = Array(repeating: "輕鬆跑 30 分鐘", count: 7)
         demo.corosHealth.days[Plan.key(now)] = ["HRV Avg":"52 ms", "Test RHR":"55 bpm", "Recovery":"84 %"]
-        demo.weeklyGoalKM = 30
+        demo.monthlyGoalKM = 30
         demo.races = [RunningRace(name: "城市半馬", day: Plan.key(now.addingTimeInterval(14 * 86400)), distance: .half)]
         return CheckInWidgetEntry(date: now, plan: demo, feature: feature)
     }

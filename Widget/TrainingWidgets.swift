@@ -19,7 +19,7 @@ enum TrainingFeature {
         case .race: return (PlanRepository.raceKind, "賽事倒數", "flag.checkered", .races, "下一場比賽、日期和目標配速。")
         case .challenge: return (PlanRepository.challengeKind, "升級加成", "sparkles", .challenge, "查看第幾天，逐項完成今日任務。")
         case .training: return (PlanRepository.trainingKind, "今日課表", "figure.run", .today, "查看訓練安排並打卡，優先顯示 手錶課表。")
-        case .mileage: return (PlanRepository.mileageKind, "跑量進度", "chart.bar.fill", .mileage, "本週和本月跑量，以及每週目標進度。")
+        case .mileage: return (PlanRepository.mileageKind, "跑量進度", "chart.bar.fill", .mileage, "本週和本月跑量，以及月目標進度。")
         }
     }
 }
@@ -146,12 +146,12 @@ private struct TrainingTile: View {
 
     @ViewBuilder private var mileage: some View {
         if let summary = entry.mileage {
-            Text(String(format: "本週 %.1f km", summary.week)).font(.system(.title3, design: .rounded, weight: .bold))
+            Text(String(format: "本月 %.1f km", summary.month)).font(.system(.title3, design: .rounded, weight: .bold))
             if let target = summary.target {
-                ProgressView(value: min(summary.week, Double(target)), total: Double(target))
+                ProgressView(value: min(summary.month, Double(target)), total: Double(target))
             }
             Text(summary.goalText).font(.caption.bold())
-            Text(String(format: "本月 %.1f km", summary.month)).font(.caption)
+            Text(String(format: "本週 %.1f km", summary.week)).font(.caption)
             if family == .systemMedium { Text("手錶已同步紀錄").font(.caption2).foregroundStyle(.secondary) }
         }
     }
