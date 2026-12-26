@@ -36,6 +36,20 @@ context.shoesFile=process.argv[2]?JSON.parse(readFileSync(process.argv[2],"utf8"
  format:"VitaDay.Shoes",version:1,asOf:"2026-01-01",items:[{name:"shoe",base:20},{name:"other",base:10,retired:true}]};
 run(`
   assert.equal(course.items.length,2);
+  assert.match(home(),/▶ 已排影片/);
+  lesson("A").dates=[shift(today,7)];
+  assert.doesNotMatch(home(),/已排影片|class="vid"/);
+  lesson("A").dates=[];
+  assert.doesNotMatch(home(),/已排影片|class="vid"/);
+  addDate(lesson("A"),week(today)[6]);
+  assert.match(home(),/▶ 已排影片/);
+  changeSlot(lesson("A"),week(today)[6],"");
+  assert.doesNotMatch(home(),/已排影片|class="vid"/);
+  assert.equal(photoURL("http://cdn.example.com/show?id=a#test"),"https://cdn.example.com/show?id=a");
+  for(const url of ["file:///x","https://user:pass@cdn.example.com","https://127.0.0.1/a","javascript:alert(1)"])
+    assert.throws(()=>photoURL(url));
+  previewShoes({format:"VitaDay.Shoes",version:1,items:[{name:"photo",base:2,imageUrl:"https://cdn.example.com/a"}]});
+  assert.equal(importQueue[0].photoURL,"https://cdn.example.com/a");
   S.lessons=[];importCourse(course);importCourse(course);
   assert.equal(S.lessons.length,1);
   assert.equal(S.lessons[0].dates.length,2);
