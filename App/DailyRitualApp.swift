@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 @main struct DailyRitualApp: App {
+    @StateObject private var session = VitaSession()
     @StateObject private var store = Store()
     @UIApplicationDelegateAdaptor(RitualAppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
@@ -9,7 +10,11 @@ import UIKit
     var body: some Scene {
         WindowGroup {
             Group {
-                if store.ready {
+                if session.name.isEmpty {
+                    VitaLoginView()
+                } else if !session.owner {
+                    NavigationStack { StrideVideoView() }.id(session.name)
+                } else if store.ready {
                     MainView(delegate: delegate)
                 } else {
                     NavigationStack {
@@ -24,17 +29,22 @@ import UIKit
                 }
             }
             .environmentObject(store)
+            .environmentObject(session)
+            .onChange(of: session.name) { _, _ in
+                if session.owner { store.activate() }
+                else { delegate.destination = nil; store.error = nil }
+            }
             .tint(.ritualGreen)
             .task(id: scenePhase) {
-                if scenePhase == .active { store.activate() }
+                if session.owner && scenePhase == .active { store.activate() }
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
-                if scenePhase == .active { store.load() }
+                if session.owner && scenePhase == .active { store.load() }
             }
             .onOpenURL { url in
                 if let destination = RitualDestination(url: url) { delegate.destination = destination }
             }
-            .alert("VitaDay", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+            .alert("VitaDay", isPresented: Binding(get: { session.owner && store.error != nil }, set: { if !$0 { store.error = nil } })) {
                 Button("確定", role: .cancel) {}
             } message: { Text(store.error ?? "") }
         }

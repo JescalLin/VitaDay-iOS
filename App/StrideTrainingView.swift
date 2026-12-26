@@ -1,102 +1,137 @@
 import SwiftUI
 import SafariServices
 
-/// STRIDE runs on the household NAS. The app stores only the server origin.
-struct StrideTrainingView: View {
-    @AppStorage("VitaDay.STRIDE.origin.v1") private var origin = ""
-    @State private var draft = ""
-    @State private var destination: StrideDestination?
-    @FocusState private var editing: Bool
-
-    private var cleanAddress: String {
-        draft.trimmingCharacters(in: .whitespacesAndNewlines)
+@MainActor final class VitaSession: ObservableObject {
+    @Published private(set) var name = ""
+    @Published private(set) var members: [StrideMember] = []
+    private let directory = StrideDirectory()
+    var owner: Bool { name == StrideDirectory.owner }
+    var initial: Bool { owner && directory.initialPassword }
+    func signIn(_ account: String, _ password: String) -> Bool {
+        guard let user = directory.login(account, password) else { return false }
+        name = user
+        members = owner ? directory.members : []
+        return true
     }
-
-    private var validated: String? {
-        guard var parts = URLComponents(string: cleanAddress),
-              let scheme = parts.scheme?.lowercased(),
-              ["http", "https"].contains(scheme),
-              let host = parts.host, !host.isEmpty,
-              parts.user == nil, parts.password == nil,
-              parts.path.isEmpty || parts.path == "/",
-              parts.query == nil, parts.fragment == nil,
-              (1...65535).contains(parts.port ?? 80) else { return nil }
-        parts.path = ""
-        return parts.url?.absoluteString
+    func signOut() { name = ""; members = [] }
+    func add(_ user: String, password: String) -> Bool {
+        guard directory.add(as: name, name: user, password: password) else { return false }
+        members = directory.members
+        return true
     }
-
-    var body: some View {
-        Form {
-            Section {
-                TextField("http://192.168.1.20:8787", text: $draft)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($editing)
-                    .accessibilityLabel("STRIDE 伺服器網址")
-                Button(origin.isEmpty ? "儲存並開啟訓練室" : "更新網址並開啟") {
-                    guard let address = validated else { return }
-                    origin = address
-                    editing = false
-                    launch("home", server: address)
-                }
-                .disabled(validated == nil)
-                if !cleanAddress.isEmpty && validated == nil {
-                    Text("請輸入含 http:// 或 https:// 的主機網址，不含路徑、帳密或參數。")
-                        .foregroundStyle(.secondary).font(.footnote)
-                }
-            } header: {
-                Text("家用 NAS")
-            } footer: {
-                Text("連上家中網路，輸入 STRIDE 網址並登入。家庭課程和打卡保存在 NAS，與本機課程分開。跑步月曆請從「紀錄」查看。")
-            }
-
-            if !origin.isEmpty {
-                Section("我的訓練") {
-                    entry("今日訓練", "figure.run", "home")
-                    entry("跑力試算與備賽安排", "chart.bar.fill", "power")
-                    entry("訓練課表", "list.bullet.rectangle", "videos")
-                    entry("影片跟練", "play.rectangle.fill", "video")
-                    entry("打卡紀錄", "checkmark.circle.fill", "done")
-                }
-                Section {
-                    entry("連結 COROS 與 Garmin", "arrow.triangle.2.circlepath", "sync")
-                    entry("課程後台", "video.badge.plus", "admin")
-                    entry("家庭帳號與權限", "person.2.fill", "me")
-                    Button("忘記伺服器網址", role: .destructive) {
-                        origin = ""
-                        draft = ""
-                    }
-                } footer: {
-                    Text("目前連線至 \(origin)。若要切換使用者，請先在 STRIDE 的「我的」登出。忘記網址不會清除帳號或紀錄。")
-                }
-            }
-        }
-        .navigationTitle("STRIDE 訓練室")
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if draft.isEmpty { draft = origin } }
-        .fullScreenCover(item: $destination) { item in
-            StrideBrowser(url: item.url) { destination = nil }
-                .ignoresSafeArea()
-        }
+    func toggle(_ user: String) {
+        if directory.toggle(as: name, name: user) { members = directory.members }
     }
-
-    private func entry(_ title: String, _ symbol: String, _ route: String) -> some View {
-        Button { launch(route, server: origin) } label: {
-            Label(title, systemImage: symbol)
-        }
-    }
-
-    private func launch(_ route: String, server: String) {
-        guard var parts = URLComponents(string: server),
-              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              parts.host != nil else { return }
-        parts.path = "/"
-        parts.fragment = route
-        if let url = parts.url { destination = StrideDestination(url: url) }
+    func change(_ old: String, _ new: String) -> Bool {
+        guard directory.change(name: name, old: old, new: new) else { return false }
+        if owner { members = directory.members }
+        return true
     }
 }
 
+struct VitaLoginView: View {
+    @EnvironmentObject private var session: VitaSession
+    @State private var account = "admin"
+    @State private var password = ""
+    @State private var error = false
+    @FocusState private var typing: Bool
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: [Color.ritualGreen.opacity(0.17), Color(uiColor: .systemBackground)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 26) {
+                    Image(systemName: "leaf.circle.fill").font(.system(size: 72)).foregroundStyle(Color.ritualGreen)
+                    VStack(spacing: 6) {
+                        Text("VitaDay").font(.system(size: 38, weight: .bold, design: .rounded))
+                        Text("登入這台裝置的帳號").foregroundStyle(.secondary)
+                    }
+                    RitualCard {
+                        VStack(spacing: 18) {
+                            HStack {
+                                Image(systemName: "person").foregroundStyle(.secondary)
+                                TextField("帳號", text: $account).textContentType(.username)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                    .submitLabel(.next).onSubmit { typing = true }
+                            }
+                            Divider()
+                            HStack {
+                                Image(systemName: "lock").foregroundStyle(.secondary)
+                                SecureField("密碼", text: $password).textContentType(.password)
+                                    .focused($typing).submitLabel(.go).onSubmit { submit() }
+                            }
+                            if error { Text("帳號或密碼錯誤，或帳號已停用。").font(.footnote).foregroundStyle(.red) }
+                            Button(action: submit) {
+                                Text("登入").fontWeight(.semibold).frame(maxWidth: .infinity).padding(.vertical, 7)
+                            }.buttonStyle(.borderedProminent).disabled(account.isEmpty || password.isEmpty)
+                        }
+                    }
+                    Text("家人帳號由管理者在「我的 → 帳號與權限」新增。")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }.padding(.horizontal, 24).padding(.top, 70).frame(maxWidth: 460).frame(maxWidth: .infinity)
+            }.scrollDismissesKeyboard(.interactively)
+        }
+    }
+    private func submit() {
+        guard !password.isEmpty else { return }
+        error = !session.signIn(account, password)
+        password = ""
+    }
+}
+
+struct VitaAccountsView: View {
+    @EnvironmentObject private var session: VitaSession
+    @State private var name = ""
+    @State private var pass = ""
+    @State private var old = ""
+    @State private var next = ""
+    @State private var confirm = ""
+    @State private var result = ""
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent(session.owner ? "管理者" : "家人", value: session.name)
+                if session.initial { Text("目前使用初始密碼，建議先更改。").foregroundStyle(.orange) }
+                Button("登出並切換帳號", role: .destructive) { session.signOut() }
+            }
+            if session.owner {
+                Section {
+                    ForEach(session.members) { user in
+                        HStack {
+                            Text(user.name)
+                            Spacer()
+                            Button(user.enabled ? "停用" : "重新啟用") { session.toggle(user.name) }.buttonStyle(.borderless)
+                        }
+                    }
+                    TextField("家人帳號", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("初始密碼，至少 8 碼", text: $pass)
+                    Button("新增家人") {
+                        if session.add(name, password: pass) {
+                            result = "已新增家人，現在可在影片跟練指派課程。"
+                            name = ""; pass = ""
+                        } else { result = "帳號不可重複、含空白或超過 32 字，密碼至少 8 碼。" }
+                    }.disabled(name.isEmpty || pass.count < 8)
+                } header: { Text("家人帳號") } footer: {
+                    Text("家人可在這台裝置看公開給全家或指定給自己的課程，並各自打卡。停用會保留紀錄。")
+                }
+            }
+            Section("變更我的密碼") {
+                SecureField("目前密碼", text: $old)
+                SecureField("新密碼，至少 8 碼", text: $next)
+                SecureField("確認新密碼", text: $confirm)
+                Button("更新密碼") {
+                    guard next == confirm else { result = "兩次新密碼不同。"; return }
+                    if session.change(old, next) {
+                        old = ""; next = ""; confirm = ""; result = "已更新密碼。"
+                    } else { result = "請確認目前密碼正確，並使用不同的新密碼。" }
+                }.disabled(old.isEmpty || next.count < 8 || confirm.isEmpty)
+            }
+        }.navigationTitle("帳號與權限").navigationBarTitleDisplayMode(.inline)
+        .alert("帳號與權限", isPresented: Binding(get: { !result.isEmpty }, set: { if !$0 { result = "" } })) {
+            Button("確定") { result = "" }
+        } message: { Text(result) }
+    }
+}
 struct StrideDestination: Identifiable {
     let id = UUID()
     let url: URL

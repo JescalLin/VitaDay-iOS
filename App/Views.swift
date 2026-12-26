@@ -360,9 +360,6 @@ struct PlanView: View {
                 NavigationLink { StrideVideoView() } label: {
                     VitaMenuRow(title: "影片跟練", detail: "YouTube 課程、排課與打卡", symbol: "play.rectangle.fill", tint: .vitaCoral)
                 }
-                NavigationLink { StrideTrainingView() } label: {
-                    VitaMenuRow(title: "家庭訓練室", detail: "NAS 備賽建議、Garmin 與家庭帳號", symbol: "house.fill", tint: .vitaPurple)
-                }
                 NavigationLink(value: RitualDestination.races) {
                     VitaMenuRow(title: "賽事倒數", detail: "完賽目標、分段配速與裝備", symbol: "flag.checkered", tint: .vitaCoral)
                 }
@@ -625,6 +622,7 @@ struct ExportFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 struct SettingsView: View {
+    @EnvironmentObject private var session: VitaSession
     @EnvironmentObject var store: Store
     @State private var exporting = false
     @State private var importing = false
@@ -634,6 +632,13 @@ struct SettingsView: View {
     @State private var type = UTType.json
     var body: some View {
         List {
+            Section {
+                NavigationLink { VitaAccountsView() } label: {
+                    VitaMenuRow(title: "帳號與權限", detail: session.initial ? "管理者 · 建議更新初始密碼" : session.name,
+                                symbol: "person.2.fill", tint: .ritualGreen)
+                }
+                Button("登出", role: .destructive) { session.signOut() }
+            }
             Section {
                 NavigationLink {
                     ReminderSettingsView(center: store.reminders)
@@ -708,7 +713,7 @@ private struct VitaDayVersionView: View {
             Section("第 19 版 · 2026 年 12 月 26 日") {
                 Label("從 COROS 完跑紀錄選取實績，估算跑力與五種配速。", systemImage: "speedometer")
                 Label("影片跟練支援管理者排課、YouTube 連結與打卡。", systemImage: "play.rectangle.fill")
-                Label("連上家庭 NAS 查看備賽建議、共享課程與 Garmin 資料。", systemImage: "house.fill")
+                Label("App 內登入，可新增家人、每週排課及查看各自打卡。", systemImage: "house.fill")
             }
             Section("第 18 版 · 2026 年 12 月 26 日") {
                 Label("星航 66 自動安排每日任務，支援計時、換題和心得。", systemImage: "sparkles")

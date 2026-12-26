@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct StridePaceView: View {
     @EnvironmentObject private var store: Store
@@ -6,6 +7,9 @@ struct StridePaceView: View {
     @AppStorage("Stride.time") private var elapsed = ""
     @AppStorage("Stride.date") private var day = ""
     @AppStorage("Stride.confirm") private var maximal = false
+    @AppStorage("Stride.results.v1") private var history = Data()
+    @State private var picking = false
+    @State private var feedback = ""
     @State private var feeling = 0
     private var start: Date {
         let calendar = Calendar.current
@@ -41,6 +45,7 @@ struct StridePaceView: View {
                         }
                     } label: { Label("從 COROS 完跑紀錄帶入", systemImage: "figure.run") }
                 }
+                Button("匯入 Garmin 跑步成績（TCX）", systemImage: "square.and.arrow.down") { picking = true }
                 DatePicker("完賽日期", selection: Binding(get: { Plan.date(forKey: day) ?? Date() },
                     set: { day = Plan.key($0); maximal = false }), in: ...Date(), displayedComponents: .date)
                 HStack {
@@ -70,7 +75,7 @@ struct StridePaceView: View {
                         LabeledContent("T　閾值跑", value: StrideMetrics.time(m.threshold))
                         LabeledContent("I　間歇跑", value: StrideMetrics.time(m.interval))
                         LabeledContent("R　反覆跑", value: StrideMetrics.time(m.repetition))
-                        Text("以 VDOT 估算，R 為短段參考。詳盡分段與週期安排請見家庭訓練室。").font(.footnote).foregroundStyle(.secondary)
+                        Text("以 VDOT 估算，R 為短段參考。依實測成績換算，不會修改原有課表。").font(.footnote).foregroundStyle(.secondary)
                     }.monospacedDigit()
                     Section("等效成績 · 供比較") {
                         ForEach(0..<4, id: \.self) { i in
@@ -83,7 +88,14 @@ struct StridePaceView: View {
             } else if !elapsed.isEmpty && !km.isEmpty {
                 Text("請確認距離與時間。分秒請用半形冒號分隔，秒數需小於 60。").foregroundStyle(.orange)
             }
-            NavigationLink("備賽安排與多距離分析") { StrideTrainingView() }
+            StrideComparison(history: $history, day: day, km: km, time: elapsed, canSave: eligible && metrics != nil)
+            if let race = store.plan.nextRace(on: Date()) {
+                Section("下一場賽事") {
+                    LabeledContent(race.name, value: race.countdown(from: Date()))
+                    if let target = race.targetPace { LabeledContent("比賽目標", value: target) }
+                    NavigationLink("賽事與分段配速") { RaceListView() }
+                }
+            }
         }
         .navigationTitle("跑力與配速")
         .navigationBarTitleDisplayMode(.inline)
@@ -91,6 +103,25 @@ struct StridePaceView: View {
         .onChange(of: km) { _, _ in maximal = false }
         .onChange(of: elapsed) { _, _ in maximal = false }
         .scrollDismissesKeyboard(.interactively)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard url.pathExtension.lowercased() == "tcx",
+                  let raw = try? Data(contentsOf: url, options: .mappedIfSafe),
+                  let (date, distance, sec) = StrideTCX().parse(raw), date <= Date() else {
+                feedback = "請選擇一筆含圈數、時間和距離的跑步 TCX（上限 25 MB）。"
+                return
+            }
+            maximal = false
+            day = Plan.key(date)
+            km = String(format: "%.4f", distance)
+            elapsed = StrideMetrics.time(sec)
+            feedback = "已帶入完賽日期、距離和時間，請確認成績。這筆試算不會加入 COROS 月曆。"
+        }
+        .alert("匯入成績", isPresented: Binding(get: { !feedback.isEmpty }, set: { if !$0 { feedback = "" } })) {
+            Button("確定") { feedback = "" }
+        } message: { Text(feedback) }
     }
 
     private func advice(_ m: StrideMetrics) -> some View {
@@ -120,6 +151,60 @@ struct StridePaceView: View {
                 Text("今天沒有同步到課表。若原本安排輕鬆跑，可參考 \(m.easy)／km。")
             }
             if sleep == nil { Text("今日無睡眠紀錄，未納入判斷。").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+private struct StrideComparison: View {
+    @Binding var history: Data
+    let day: String
+    let km: String
+    let time: String
+    let canSave: Bool
+    private var saved: [StrideResult] {
+        (try? JSONDecoder().decode([StrideResult].self, from: history)) ?? []
+    }
+    private var best: [StrideResult] {
+        let first = Plan.key(Calendar.current.date(byAdding: .day, value: -183, to: Date()) ?? Date())
+        var result = [Double: StrideResult]()
+        for item in saved where item.day >= first && item.day <= Plan.key(Date()) {
+            if item.seconds < (result[item.km]?.seconds ?? Int.max) { result[item.km] = item }
+        }
+        return result.values.sorted { $0.km < $1.km }
+    }
+    private var current: StrideResult? {
+        guard canSave, let d = Double(km.replacingOccurrences(of: ",", with: ".")),
+              let s = StrideMetrics.seconds(time) else { return nil }
+        return StrideResult(day: day, km: d, seconds: s)
+    }
+    private func power(_ result: StrideResult) -> Double? {
+        StrideMetrics(km: result.km, seconds: result.seconds)?.power
+    }
+    private func save(_ items: [StrideResult]) {
+        if let bytes = try? JSONEncoder().encode(items) { history = bytes }
+    }
+    var body: some View {
+        Section("多距離比較 · 近半年最佳") {
+            if let item = current {
+                let exists = saved.contains { $0.km == item.km && $0.day == item.day && $0.seconds == item.seconds }
+                Button(exists ? "這筆成績已儲存" : "加入全力成績") { save(saved + [item]) }.disabled(exists)
+            }
+            ForEach(best) { item in
+                VStack(alignment: .leading, spacing: 5) {
+                    LabeledContent(String(format: "%.3f km", item.km), value: StrideMetrics.time(item.seconds))
+                    Text(item.day + " · 跑力 " + (power(item).map { String(format: "%.2f", $0) } ?? "超出範圍"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }.swipeActions {
+                    Button("移除", role: .destructive) { save(saved.filter { $0.id != item.id }) }
+                }
+            }
+            if let short = best.first, let long = best.last, short.id != long.id,
+               let a = power(short), let b = power(long) {
+                Text(a - b >= 3 ? "短距離較突出，可加強長距離耐力。" :
+                     b - a >= 3 ? "長距離較突出，可加強短距離速度。" : "最短與最長距離的跑力差距不到 3 點。")
+            } else {
+                Text("儲存兩種距離的有效成績，即可比較速度和耐力。").foregroundStyle(.secondary)
+            }
         }
     }
 }
