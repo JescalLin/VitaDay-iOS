@@ -18,6 +18,9 @@ else
     SPEC=project-signed.yml
     OUT="$PWD/dist/VitaDay-signed.ipa"
 fi
+# Use the same source art in every build, including notification renditions.
+ICONSET="App/Assets.xcassets/AppIcon.appiconset"
+cp VitaSport.png "$ICONSET/AppIcon.png"
 xcodebuild -version
 xcodegen generate --spec "$SPEC"
 xcodebuild -project DailyRitual.xcodeproj -scheme DailyRitual -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
@@ -34,7 +37,7 @@ ditto "$APP" "$STAGED_APP"
 
 # The signed Shortcut is specific to the post-install bundle ID. Keep it
 # out of the public sources, and install it before sealing the .app.
-WATER_FILE="$STAGED_APP/VitaDay水分同步.shortcut"
+WATER_FILE="$STAGED_APP/VitaDay水份同步.shortcut"
 if [[ -n "${VITADAY_WATER_RESOURCE:-}" ]]; then
     OPENSSL="$(brew --prefix openssl@3)/bin/openssl"
     "$OPENSSL" enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 \

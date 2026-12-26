@@ -53,37 +53,59 @@ extension Plan {
         let now = Date(), key = Self.key(now)
         var daily: [String:[String:Any]] = [:]
         for (d,fields) in corosHealth.days {
-            for (src,dest) in ["HRV Avg":"hrv","Steps":"steps","Test RHR":"rhr","Recovery":"recovery","Average Stress":"stress"] {
+            for (src,dest) in ["HRV Avg":"hrv","Steps":"steps","Test RHR":"rhr","Recovery":"recovery","Average Stress":"stress",
+                               "HR Avg":"avg","HR Min":"min","HR Max":"max","Short-Term Load":"short","Long-Term Load":"long"] {
                 if let raw = fields[src], let v = Int(raw.replacingOccurrences(of:",", with:"").prefix(while: { $0.isNumber })) {
                     daily[d, default:[:]][dest] = v
                 }
             }
+            if let raw = fields["Load Ratio"], let ratio = COROSHealth.number(raw) {
+                daily[d,default:[:]]["ratio"] = raw.contains("%") ? ratio / 100 : ratio
+            }
+            if let raw = fields["Normal Range"] {
+                let bounds = raw.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+                if bounds.count == 2, bounds[0] < bounds[1] {
+                    daily[d,default:[:]]["lo"] = bounds[0]
+                    daily[d,default:[:]]["hi"] = bounds[1]
+                }
+            }
         }
+        var evo: [String:Any] = [:]
+        if let level = COROSHealth.number(corosHealth.current["Running Level"]) { evo["level"] = level }
+        if let time = corosHealth.current["Marathon Prediction"] { evo["marathon"] = time }
+        if let stamp = corosHealth.updated["跑步能力"] { evo["day"] = Self.key(stamp) }
         if let stamp = corosHealth.updated["目前恢復"], Self.key(stamp) == key,
            let r = corosHealth.current["Recovery"], let v = Int(r.prefix(while: { $0.isNumber })) {
             daily[key,default:[:]]["recovery"] = v
         }
         for x in corosTraining.sleep {
             if let v = x.totalMinutes { daily[x.date,default:[:]]["sleep"] = v }
+            if let w = x.mainWindow { daily[x.date,default:[:]]["window"] = w }
             if let v = x.score { daily[x.date,default:[:]]["score"] = v }
             // COROS provides percentages for the main sleep, not stage durations.
             if let minutes = x.mainMinutes ?? x.mainPeriodMinutes, minutes > 0 {
+                if let percent = x.lightPercent { daily[x.date,default:[:]]["light"] = (minutes * percent + 50) / 100 }
                 if let percent = x.deepPercent { daily[x.date,default:[:]]["deep"] = (minutes * percent + 50) / 100 }
                 if let percent = x.remPercent { daily[x.date,default:[:]]["rem"] = (minutes * percent + 50) / 100 }
             }
         }
         var acts: [String:Any] = [:], plans: [String:Any] = [:]
-        for a in corosTraining.completed where a.isRunning {
-            acts["c"+a.id] = ["day":a.date,"km":a.distanceKM ?? 0,"sec":a.durationSeconds ?? 0,"run":true,"kind":a.name] as [String:Any]
+        for a in corosTraining.completed {
+            var item: [String:Any] = ["day":a.date,"km":a.distanceKM ?? 0,"sec":a.durationSeconds ?? 0,"run":a.isRunning,"kind":a.name]
+            if let load = a.trainingLoad { item["tl"] = load }
+            acts["c"+a.id] = item
         }
         for a in corosTraining.scheduled {
             plans["c"+a.id] = ["day":a.date,"km":a.distanceKM ?? 0,"name":a.name] as [String:Any]
         }
         let entries = record(now).entries
         let bonus = challenges.last.map { r in r.complete(r.day(on:now)) } ?? false
-        let watch: [String:Any] = ["daily":daily,"activities":acts,"plan":plans]
+        let watch: [String:Any] = ["daily":daily,"activities":acts,"plan":plans,"evo":evo]
         var result: [String:Any] = ["coros":watch, "connected":connected, "weekly":workouts,
             "water":hydration.total(on:now), "waterGoal":hydration.dailyGoal, "boost":bonus,
+            "taken":entries.filter { $0.state == "taken" }.count, "scheduled":entries.count,
+            "boostCount":challenges.last.map { $0.checks[$0.day(on: now)]?.count ?? 0 } ?? 0,
+            "boostTotal":challenges.last?.tasks.count ?? 0,
             "supp":!entries.isEmpty && entries.allSatisfy { $0.state == "taken" },
             "races":races.map { ["name":$0.name,"day":$0.day] }]
         let defaults = UserDefaults.standard

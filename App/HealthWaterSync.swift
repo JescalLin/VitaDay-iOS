@@ -45,7 +45,7 @@ final class HealthWaterSync: ObservableObject {
             try await health.requestAuthorization(toShare: [water], read: [])
             refreshAuthorization()
             guard authorized else {
-                message = "請在「健康」App 的個人資料 → App 與服務 → VitaDay 開啟水分寫入權限。"
+                message = "請在「健康」App 的個人資料 → App 與服務 → VitaDay 開啟水份寫入權限。"
                 return
             }
             if !enabled {
@@ -64,7 +64,7 @@ final class HealthWaterSync: ObservableObject {
             sync(store.plan.hydration)
         } catch {
             if error.localizedDescription.contains("com.apple.developer.healthkit") {
-                message = "安裝時未保留 HealthKit 權限。飲水仍會存到本機，請使用「水分同步捷徑」。"
+                message = "安裝時未保留 HealthKit 權限。飲水仍會存到本機，請使用「水份同步捷徑」。"
             } else {
                 message = "無法連結 Apple 健康：\(error.localizedDescription)"
             }
@@ -82,7 +82,7 @@ final class HealthWaterSync: ObservableObject {
         guard enabled else { return }
         refreshAuthorization()
         guard authorized else {
-            message = "無法寫入「健康」。請檢查水分權限，或停止直接同步後使用捷徑。"
+            message = "無法寫入「健康」。請檢查水份權限，或停止直接同步後使用捷徑。"
             return
         }
         pending = true
@@ -97,7 +97,7 @@ final class HealthWaterSync: ObservableObject {
                     if enabled { message = nil }
                 } catch {
                     refreshAuthorization()
-                    if enabled { message = "水分同步失敗：\(error.localizedDescription)" }
+                    if enabled { message = "水份同步失敗：\(error.localizedDescription)" }
                 }
             }
         }
@@ -172,7 +172,7 @@ struct HealthWaterSection: View {
                     HealthWaterShortcutLink()
                 }
                 if sync.enabled && sync.authorized {
-                    Label("已連結 · 水分", systemImage: "checkmark.circle.fill")
+                    Label("已連結 · 水份", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(Color.ritualGreen)
                     if sync.syncing {
                         ProgressView("正在同步飲水紀錄")
@@ -185,7 +185,7 @@ struct HealthWaterSection: View {
                     Button {
                         Task { await sync.connect(store: store) }
                     } label: {
-                        Label(sync.enabled ? "重新授權水分寫入" : "直接同步到 Apple 健康", systemImage: "heart.fill")
+                        Label(sync.enabled ? "重新授權水份寫入" : "直接同步到 Apple 健康", systemImage: "heart.fill")
                     }
                     .disabled(sync.requesting || sync.syncing)
                 }
@@ -204,9 +204,9 @@ struct HealthWaterSection: View {
             Text("Apple 健康")
         } footer: {
             if sync.enabled {
-                Text("只寫入水分。小工具打卡會在下次開啟 VitaDay 時補傳。刪除紀錄時，會一併刪除這個 App 直接寫入的對應樣本。")
+                Text("只寫入水份。小工具打卡會在下次開啟 VitaDay 時補傳。刪除紀錄時，會一併刪除這個 App 直接寫入的對應樣本。")
             } else {
-                Text("SideStore 安裝請使用「水分同步捷徑」。直接同步需要 HealthKit 簽署權限，開啟後只送出新打卡並暫停捷徑同步。")
+                Text("SideStore 安裝請使用「水份同步捷徑」。直接同步需要 HealthKit 簽署權限，開啟後只送出新打卡並暫停捷徑同步。")
             }
         }
     }

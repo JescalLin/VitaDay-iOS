@@ -590,6 +590,12 @@ private struct VitaDayVersionView: View {
             Section {
                 LabeledContent("VitaDay", value: Self.displayVersion)
             }
+            Section("第 20 版 · 2026 年 12 月 26 日") {
+                Label("首頁可排序，展開顯示賽事倒數、今日進度與訓練負荷。", systemImage: "rectangle.grid.1x2")
+                Label("訓練整合跟練影片，支援同一支影片排多天、分開打卡。", systemImage: "play.rectangle")
+                Label("跑鞋可匯入、加照片、尺碼與使用日期。", systemImage: "shoe.2")
+                Label("飲水獨立分頁，更新水份捷徑名稱及提醒圖示。", systemImage: "drop.fill")
+            }
             Section("第 19 版 · 2026 年 12 月 26 日") {
                 Label("從手錶完跑紀錄選取實績，估算跑力與五種配速。", systemImage: "speedometer")
                 Label("播放清單可自由觀看、排課與跨系統分享。", systemImage: "play.rectangle.fill")
@@ -601,12 +607,12 @@ private struct VitaDayVersionView: View {
                 Label("首頁與小工具同步任務，歷次挑戰與打卡紀錄保留。", systemImage: "clock.arrow.circlepath")
             }
             Section("第 17 版 · 2026 年 12 月 26 日") {
-                Label("從飲水頁執行水分同步，已安裝的捷徑可繼續使用。", systemImage: "drop.fill")
+                Label("從飲水頁執行水份同步，已安裝的捷徑可繼續使用。", systemImage: "drop.fill")
                 Label("修正名稱空格造成的捷徑啟動錯誤。", systemImage: "checkmark.circle")
                 Label("健康報告集中在「我的」，原有資料完整保留。", systemImage: "heart.text.square")
             }
             Section("第 16 版") {
-                Text("加入 Apple 健康水分寫入與重試功能，保留捷徑同步。")
+                Text("加入 Apple 健康水份寫入與重試功能，保留捷徑同步。")
             }
             Section("第 15 版") {
                 Text("更新今日首頁、健康趨勢、運動課表與主畫面小工具。")

@@ -9,6 +9,7 @@ final class ReminderCenter: ObservableObject {
     @Published private(set) var scheduleError: String?
     @Published private(set) var actionMessage: String?
 
+    private let iconRevision = "VitaSport-23"
     private let center = UNUserNotificationCenter.current()
     private var latest: [ReminderRequest] = []
     private var pending: [ReminderRequest]?
@@ -97,6 +98,7 @@ final class ReminderCenter: ObservableObject {
                trigger.dateComponents.hour == reminder.hour,
                trigger.dateComponents.minute == reminder.minute,
                trigger.dateComponents.weekday == reminder.weekday,
+               existing?.content.userInfo["iconRevision"] as? String == iconRevision,
                existing?.content.title == reminder.title,
                existing?.content.body == reminder.message,
                existing?.content.userInfo["destination"] as? String == reminder.destination.rawValue {
@@ -117,7 +119,7 @@ final class ReminderCenter: ObservableObject {
         content.title = title
         content.body = body
         content.sound = .default
-        content.userInfo = ["destination": destination.rawValue]
+        content.userInfo = ["destination": destination.rawValue, "iconRevision": iconRevision]
         return content
     }
 }

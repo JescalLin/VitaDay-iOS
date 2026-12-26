@@ -24,6 +24,7 @@ struct COROSWorkout: Codable, Identifiable {
     var name: String
     var distanceKM: Double? = nil
     var durationSeconds: Int? = nil
+    var trainingLoad: Int? = nil
     var sportType: Int? = nil
     var scheduleSport: WorkoutSport? = nil
 

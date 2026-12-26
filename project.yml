@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '1.19'
-    CURRENT_PROJECT_VERSION: '22'
+    MARKETING_VERSION: '1.20'
+    CURRENT_PROJECT_VERSION: '23'
     RITUAL_BUNDLE_ID: com.dailyritual.personal
     RITUAL_APP_GROUP: group.com.dailyritual.personal
     TARGETED_DEVICE_FAMILY: '1,2'
@@ -31,6 +31,8 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: $(RITUAL_BUNDLE_ID)
             CFBundleURLSchemes: [dailyritual]
+        NSPhotoLibraryUsageDescription: 選擇跑鞋照片以顯示在本機裝備紀錄。
+        NSCameraUsageDescription: 拍攝跑鞋照片以顯示在本機裝備紀錄。
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

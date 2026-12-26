@@ -20,6 +20,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import org.json.*;
 
 public class MainActivity extends Activity {
+ ValueCallback<Uri[]> photoCallback;
  WebView web; AtomicFile state; String exporting,mode;
  final ExecutorService pool=Executors.newFixedThreadPool(4);
  static final String origin="https://appassets.androidplatform.net/";
@@ -37,7 +38,15 @@ public class MainActivity extends Activity {
    v.setPadding(m.left,m.top,m.right,m.bottom);return in;
   });
   WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
-  web.setWebChromeClient(new WebChromeClient());
+  web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
+    if(photoCallback!=null || !Arrays.asList(params.getAcceptTypes()).contains("image/*"))return false;
+    try{
+     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),42);
+     photoCallback=callback;return true;
+    }catch(ActivityNotFoundException e){return false;}
+   }
+  });
   // Only the top-level locally bundled page gets this port, never a player frame.
   web.setWebViewClient(new WebViewClient(){
    public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -174,7 +183,13 @@ public class MainActivity extends Activity {
  }
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==44&&Build.VERSION.SDK_INT>=34){if(Arrays.stream(hp).allMatch(x->checkSelfPermission(x)==0))new HealthReader(this).sync();else toast("需要授權運動、距離和睡眠資料。");}}
  @Override protected void onActivityResult(int r,int result,Intent intent){
-  super.onActivityResult(r,result,intent);if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
+  super.onActivityResult(r,result,intent);
+  if(r==42 && photoCallback!=null){
+   Uri u=result==RESULT_OK && intent!=null?intent.getData():null;
+   photoCallback.onReceiveValue(u!=null && "content".equals(u.getScheme())?new Uri[]{u}:null);
+   photoCallback=null;return;
+  }
+  if(result!=RESULT_OK||intent==null||intent.getData()==null)return;
   try{
    if(r==40&&exporting!=null){try(OutputStream out=getContentResolver().openOutputStream(intent.getData())){out.write(exporting.getBytes("UTF-8"));}toast("課表已匯出");}
    if(r==41)js("fromFile("+JSONObject.quote(mode)+","+JSONObject.quote(read(getContentResolver().openInputStream(intent.getData())))+")");
