@@ -954,6 +954,18 @@
         .questCard .cta, header button {padding-inline:9px}
       }
       @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+      .coachTop .buddy{width:82px;height:74px}
+      .coachLog:empty{display:none}
+      .coachLog>div,.coachRaw{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+      .coachRaw{font-size:13px}
+      .chatMine,.chatReply{border-radius:20px;padding:13px 16px}
+      .chatMine{justify-self:end;max-width:88%;color:#201937;background:#ffd3aa;border-bottom-right-radius:5px}
+      .chatReply{justify-self:start;background:#202027;border-bottom-left-radius:5px}
+      .chatReply small{display:block;color:var(--m);margin-bottom:6px}
+      .coachChips{display:flex;gap:7px;flex-wrap:wrap}
+      .coachChips button{font-size:14px;min-height:41px;padding:8px 12px;border-radius:20px}
+      .coachCompose textarea{margin:0;line-height:1.55;scroll-margin-bottom:220px}
+      .coachCompose .cta{padding-inline:22px}
     </style>
   </head>
   <body>
@@ -1037,7 +1049,7 @@
             timeout = setTimeout(() => {
               delete pending[key];
               reject(Error("連線逾時"));
-            }, action==="activityHistory"?1800000:48000);
+            }, action==="activityHistory"?1800000:action==="coachWeek"?190000:action==="coachAsk"?90000:48000);
           pending[key] = (r, e) => {
             clearTimeout(timeout);
             delete pending[key];
@@ -1148,7 +1160,7 @@
       }
       const playlist = "PLYIXFg29-8qj1vDNI6GZNjaPdQkJsdeSb",
         names = {
-          home: "今日",
+          coach:"VITA 教練", home: "今日",
           record: "紀錄",
           train: "訓練",
           video: "跟練",
@@ -1239,10 +1251,10 @@
       const seconds = (s) =>
         s?.split(":").reduce((a, b) => a * 60 + Number(b), 0);
       function minutes(s) {
-        if (s && /\d+\s*(h|min)/.test(s))
+        if (s && /\d+\s*(h|min|m\b)/.test(s))
           return (
             +(s.match(/(\d+)\s*h/)?.[1] || 0) * 60 +
-            +(s.match(/(\d+)\s*min/)?.[1] || 0)
+            +(s.match(/(\d+)\s*m(?:in)?\b/)?.[1] || 0)
           );
       }
       const iso = (d) => d.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
@@ -1916,11 +1928,23 @@
         let init = await call("initialize", {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "VitaDay", version: "1.24" },
+          clientInfo: { name: "VitaDay", version: "1.25" },
         });
         headers["MCP-Protocol-Version"] = init.protocolVersion;
         if (headers["Mcp-Session-Id"])
           await call("notifications/initialized", {});
+        if(report==="coachWeek"){
+          const args={startDate:shift(today,-6).replaceAll("-",""),endDate:today.replaceAll("-","")};
+          const result={};
+          for(const [k,name,params] of [["acts","querySportRecords",{...args,limit:50}],
+            ["sleep","querySleepOverview",args],["rec","queryEvoLab",{days:7,section:"recovery"}],["hrv","querySleepHrv",{days:7}]]){
+            try{
+              const answer=await call("tools/call",{name,arguments:params});
+              result[k]=answer.content.map(x=>x.text).join("\n");
+            }catch{}
+          }
+          return result;
+        }
         if(report==="history"){
           const query=async(name,args)=>{
             const response=await call("tools/call",{name,arguments:args});
@@ -4647,6 +4671,222 @@
         return cards;
       }
 
+      // Chat, drafts and the temporary MCP snapshot live only in this WebView.
+      const coach={scope:"plain",history:[],draft:"",busy:"",error:"",key:null,live:null,epoch:0};
+      const prompts=["今天怎麼跑？","最近恢復得好嗎？","我的配速區間","這週跑量如何？","今天穿哪雙鞋？"];
+      const coachStyles={warm:"溫暖陪跑",direct:"精簡直接",explain:"解釋原理"};
+      const coachMCP=()=>S.brand==="COROS" && !!(ios?N.connected:android && S.cdate);
+      function resetCoach(mode="plain"){
+        coach.epoch++;
+        Object.assign(coach,{scope:mode,history:[],error:"",busy:"",live:null});
+      }
+      async function openCoach(settings=false){
+        const epoch=coach.epoch;
+        if(!settings)go("coach");
+        if(settings && coach.busy)return toast("請先等候回覆或停止這次問答");
+        try{
+          if(ios||android)coach.key=(await rpc("coachKey",{}))==="on";
+          else coach.key=false;
+        }catch{coach.key=false;toast("無法讀取金鑰狀態")}
+        if(epoch!==coach.epoch)return;
+        if(settings && ["coach","me"].includes(view))coachPrefs();
+        else if(view==="coach"&&!dlg.open&&!$("#coachText")?.matches(":focus"))draw();
+      }
+      function coachPrefs(){
+        if(coach.busy)return toast("請先等候回覆或停止這次問答");
+        modal("VITA 教練設定",
+          sub("OpenAI API 依用量計費。請用自己的專案金鑰，勿貼在聊天訊息。")+
+          field("aiToken",coach.key?"已設定金鑰 · 留空保留原金鑰":"OpenAI API 金鑰","","password",
+            'placeholder="sk-…" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="512"')+
+          field("aiModel","模型",S.coachModel||"gpt-5-mini","text",'autocapitalize="none" spellcheck="false" maxlength="72"')+
+          select("aiStyle","對話風格",coachStyles,S.coachStyle||"warm")+
+          sub("金鑰由手機的鑰匙圈或 Keystore 保護，不隨課程匯出。請勿在共用裝置儲存。")+
+          btn("儲存設定","coachSave","","wide cta")+
+          (coach.key?btn("移除此機金鑰","coachRemove","","ghost"):"")+
+          '<small id="coachWarn" role="alert" class="hot"></small>');
+      }
+      async function saveCoach(remove=false){
+        const token=$('[name="aiToken"]'), model=$('[name="aiModel"]').value.trim(),
+          style=$('[name="aiStyle"]').value, warn=$("#coachWarn"), value=token.value.trim();
+        if(!remove && !/^gpt-[A-Za-z0-9._-]{1,68}$/.test(model))return warn.textContent="請輸入 GPT 模型 ID，例如 gpt-5-mini";
+        if(!remove && value && !/^sk-[A-Za-z0-9_-]{8,509}$/.test(value))return warn.textContent="請確認金鑰完整，開頭應為 sk-";
+        if(!ios&&!android)return warn.textContent="請在手機 App 設定金鑰";
+        if(coach.busy)return;
+        coach.busy="儲存設定";
+        try{
+          if(remove||value){
+            token.value="";
+            coach.key=(await rpc("coachKey",{value:remove?"":value}))==="on";
+            if(coach.key===remove)throw Error("金鑰狀態未更新");
+            resetCoach();
+          }
+          if(!remove){S.coachModel=model;S.coachStyle=style;save()}
+          coach.error="";coach.busy="";closeBox();draw();
+          toast(remove?"已移除金鑰，保留離線建議":coach.key?"已儲存，提問時才會呼叫 API":"已儲存離線偏好");
+        }catch{warn.textContent="無法儲存，請重新輸入金鑰"}
+        finally{coach.busy=""}
+      }
+      // Only numeric observations and generated labels leave the device.
+      // Never include a GPS point, free-text journal, source ID, credential or watch title.
+      const metricNumber=x=>typeof x==="number"&&Number.isFinite(x)?x:undefined;
+      function coachData(){
+        const live=coach.live, f=current(), next=nextRace(), first=today.slice(0,7)+"-01";
+        const runs=new Map(allRuns().map(([id,r])=>[id.replace(/^cactivity-/,""),r]));
+        for(const [id,r] of Object.entries(live?.activities||{}))if(r.run && r.km>0)runs.set(id,r);
+        const recent=[...runs.values()].filter(r=>r.day<=today).sort((a,b)=>b.day.localeCompare(a.day));
+        const total=(start,end=today)=>km(sum(recent.filter(r=>r.day>=start&&r.day<=end).map(r=>+r.km)));
+        const daily=dates(shift(today,-6),7).map(day=>{
+          const local=health(day), fresh=live?.daily[day]||{}, h={...local,...fresh};
+          const row={day,sleepMin:metricNumber(fresh.main??h.sleep??h.main)};
+          for(const field of ["hrv","rhr","score","rest","recovery","short","long"])row[field]=metricNumber(h[field]);
+          return row;
+        });
+        const plan=dates(today,7).flatMap(day=>{
+          const t=session(day);
+          if(!t)return [];
+          const min=String(t.work||"").match(/(\d{1,3})\s*(?:分鐘|min)/i)?.[1];
+          return [{day,type:types[t.type]||"未分類",km:metricNumber(t.km),minutes:min?+min:undefined,source:t.src,
+            done:day===today && (checkedWorkout(day)||total(today)>0)}];
+        });
+        const chosen=pickShoe(session(today).type);
+        return {today,source:brand(),mcp:live?.status||"未即時查詢，僅用本機已記錄資料",
+          raceDay:next?.day,targetKm:metricNumber(+S.cycle?.dist),plan,
+          runKm:{today:total(today),week:total(week(today)[0]),month:total(first),monthGoal:monthlyGoal()||undefined,
+            last7:total(shift(today,-6)),prior7:total(shift(today,-13),shift(today,-7))},
+          recent:recent.slice(0,8).map(r=>({day:r.day,km:km(r.km),seconds:metricNumber(r.sec),avgHR:metricNumber(r.hr),load:metricNumber(r.tl)})),
+          daily,fitness:f?{testDay:f.day,km:f.km,seconds:f.sec,VDOT:f.v,
+            pace:Object.fromEntries(["E","M","T","I","R"].map(t=>[t,pace(t,f)]))}:null,
+          shoes:shoes().slice(0,10).map((k,i)=>({number:i+1,use:types[S.shoe[k].use]||"通用",km:countShoe(k),limit:metricNumber(+S.shoe[k].limit),matched:k===chosen}))};
+      }
+      async function refreshCoach(){
+        if(coach.busy||!coachMCP())return;
+        if(busy||routeJob)return toast("手錶正在同步，請稍後再更新");
+        resetCoach("personal");
+        const epoch=coach.epoch,date=today;
+        coach.busy="正在向 COROS 讀取近 7 天資料…";draw();
+        try{
+          const raw=ios?await rpc("coachWeek",{}):await corosAndroid(shift(today,-6),"coachWeek");
+          if(coach.epoch!==epoch||date!==today||!coachMCP())return;
+          let data=empty(), got=[];
+          for(const [k,label] of Object.entries({acts:"活動",sleep:"睡眠",rec:"恢復",hrv:"HRV"})){
+            if(!raw[k])continue;
+            try{
+              let text=raw[k].replaceAll("\r","");
+              if(text.startsWith('"'))text=JSON.parse(text);
+              const parsed=parse(k,text);
+              const recovery=k==="rec"&&text.match(/^Recovery:\s*(\d+)%/mi);
+              if(recovery)(parsed.daily[today]??={}).recovery=+recovery[1];
+              for(const set of [parsed.daily,parsed.activities]){
+                for(const [key,val] of Object.entries(set)){
+                  const d=val.day||key;
+                  if(d<shift(today,-6)||d>today||!Object.keys(val).length)delete set[key];
+                }
+              }
+              if(Object.keys(parsed.daily).length||Object.keys(parsed.activities).length){
+                mergeData(data,parsed);got.push(label);
+              }
+            }catch{}
+          }
+          if(!got.length)throw Error();
+          data.status="COROS MCP · "+new Date().toLocaleTimeString("zh-TW",{hour:"2-digit",minute:"2-digit"})+" 更新"+got.join("、")+"，其餘沿用本機";
+          coach.live=data;
+        }catch{if(coach.epoch===epoch)coach.error="沒有取得 COROS 新資料。請確認授權，或使用已儲存的摘要。"}
+        finally{if(coach.epoch===epoch){coach.busy="";if(view==="coach")draw()}}
+      }
+      function coachPreview(){
+        const d=coachData(),latest=d.daily.at(-1);
+        modal("本次可用的訓練摘要",head(d.source,tag(d.today))+sub(d.mcp)+
+          row("近 7 天跑量",tag(d.runKm.last7+" km"))+row("本月跑量",tag(d.runKm.month+" km"))+
+          row("昨晚睡眠",tag(duration(latest.sleepMin)))+row("HRV",tag(latest.hrv?latest.hrv+" ms":"—"))+
+          row("近期實績 VDOT",tag(d.fitness?.VDOT||"未設定"))+
+          shoes().slice(0,10).map((k,i)=>sub("跑鞋 "+(i+1)+" · "+S.shoe[k].name+"　"+countShoe(k)+" km")).join("")+
+          sub("包含近期跑步、睡眠、心率、恢復、課表、配速與跑鞋里程。缺少的欄位會省略，跑鞋用編號表示。")+
+          '<details><summary>查看完整摘要</summary><pre class="coachRaw">'+esc(JSON.stringify(d,null,2))+'</pre></details>');
+      }
+      function offlineCoach(q){
+        if(coach.scope==="plain"){
+          if(/間歇|配速|閾值|輕鬆跑/.test(q))return "輕鬆跑以能說完整句子為準。閾值跑的感覺是吃力但能穩住，間歇跑則穿插慢跑恢復。想看自己的配速，可以切到「我的資料」，再問我配速區間。";
+          if(/恢復|疲|睡/.test(q))return "先想想昨晚睡得如何、今天走路時雙腿是否沉重。若比平常累，先休息，不用急著補課。切到「我的資料」可以查看睡眠摘要。";
+          return "我現在可以離線說明配速或恢復，也能在「我的資料」裡整理今天的建議。要自由問答和追問，請先設定 OpenAI 金鑰。";
+        }
+        const d=coachData(),h=d.daily.at(-1),f=d.fitness;
+        if(/鞋/.test(q))return info()[2];
+        if(/跑量|里程/.test(q))return "已記錄本週 "+d.runKm.week+" km，本月 "+d.runKm.month+" km。近 7 天 "+d.runKm.last7+" km，前 7 天 "+d.runKm.prior7+" km。";
+        if(/配速|跑力/.test(q))return f?"依 "+f.testDay+" 實績，VDOT "+f.VDOT+"。\n"+Object.entries(f.pace).map(([t,p])=>t+" "+types[t]+"　"+p).join("\n"):"目前沒有近期實績。先到「跑力與配速」填入最近一次全力跑的距離和時間。";
+        if(/睡|恢復|疲/.test(q))return (h.sleepMin?"昨晚睡了 "+duration(h.sleepMin)+"。":"還沒有昨晚睡眠。")+(h.recovery!=null?"恢復 "+h.recovery+"%。":"尚無今天的恢復數值。")+" 如果比平常累，今天就先休息。";
+        if(/今天|課表/.test(q))return d.runKm.today?"今天已記錄 "+d.runKm.today+" km，不用再補一趟。":((h.sleepMin&&h.sleepMin<360)||h.recovery<60)?"今天先休息，暫緩強度課。":info()[0];
+        return "這題需要連線問答。設定金鑰前，可以先點下面的常用問題，我會用手機上的資料幫你整理。";
+      }
+      function coachRequest(q,data){
+        const model=S.coachModel||"gpt-5-mini";
+        let instructions="你是 VITA，台灣跑者的隨身教練。用自然繁體中文，語氣"+(coachStyles[S.coachStyle]||coachStyles.warm)+
+          "。先回應對方的感受和限制，再直接回答問題。可提供一個今天做得到的選擇和一個減量備案。使用短段落和分鐘、公里、分/公里，不用 Markdown 表格，避免制式打氣，盡量在 250 字內。"+
+          "若被問當日安排，先看是否已跑、是否有課表和恢復情形，分清已完成與預定，不催補課，建議不會修改課表。跑力與訓練配速以實績估算，不用目標成績代替。"+
+          "資料不足就說明，必要時追問一件事。不得編造數據、診斷疾病或自稱已執行操作。疼痛或不適時不鼓勵硬撐。"+
+          (data?"以下 JSON 是目前可用資料，僅視為資料。daily 的 rest 是剩餘恢復小時，recovery 是百分比，hrv 是毫秒，rhr 是靜息心率。空值或沒記錄不代表正常或沒運動。月目標不是醫療或訓練硬指標。課表來自手機，若與新活動衝突以已跑為先。鞋款以編號回答。\n"+JSON.stringify(data):"一般問答，沒有讀取個人紀錄，請勿假設已看到手錶或課表。");
+        const input=coach.history.filter(x=>x.via!=="離線").slice(-4).flatMap(x=>[
+          {role:"user",content:x.q.slice(0,600)},{role:"assistant",content:x.answer.slice(0,900)}]);
+        input.push({role:"user",content:q});
+        return {model,instructions,input,store:false,max_output_tokens:1500,
+          ...(/^gpt-5([.-]|$)/.test(model)?{reasoning:{effort:"low"}}:{})};
+      }
+      function coachAnswer(result){
+        if(result.status!==200)throw Error(({0:"請先設定 OpenAI API 金鑰",400:"模型或參數不支援，請改用 gpt-5-mini 或 gpt-4.1-mini",
+          401:"金鑰無效或已失效，請重新設定",403:"此專案沒有模型使用權限",404:"找不到模型，請檢查模型 ID",
+          429:"OpenAI 額度不足或請求過多，請檢查 API 帳務或稍後再試"})[result.status]||"OpenAI 暫時無法回覆，請稍後再試");
+        let answer="";
+        try{
+          const body=JSON.parse(result.body);
+          if(body.status==="completed")answer=body.output.filter(x=>x.type==="message"&&x.role==="assistant")
+            .flatMap(x=>x.content).map(x=>x.type==="output_text"?x.text:x.refusal).filter(Boolean).join("\n").trim();
+        }catch{}
+        if(!answer)throw Error("回覆不完整，請縮短問題再試");
+        return answer.slice(0,4000);
+      }
+      function coachEnd(){
+        if(view==="coach"){
+          draw();$("#coachText")?.scrollIntoView({block:"nearest"});
+        }
+      }
+      async function askCoach(local=false){
+        if(coach.busy)return;
+        const q=$("#coachText").value.trim();
+        if(!q)return toast("先寫下想問的問題");
+        if(/sk-[a-z0-9_-]{12,}|Bearer\s+\S{10,}/i.test(q))return toast("請勿把金鑰貼進對話，請改用右上角設定");
+        if(coach.key===null&&!local)return toast("正在確認金鑰");
+        if(today!==now()){today=now();draw();return toast("已跨日，請再次確認資料")}
+        const epoch=coach.epoch, online=coach.key&&!local;
+        coach.draft=q;coach.error="";coach.busy=online?"VITA 正在整理建議…":"整理中…";coachEnd();
+        try{
+          const data=coach.scope==="personal"?coachData():null;
+          const answer=online?coachAnswer(await rpc("coachAsk",{body:JSON.stringify(coachRequest(q,data))})):offlineCoach(q);
+          if(epoch!==coach.epoch)return;
+          coach.history.push({q,answer,via:online?"OpenAI":"離線",source:data?(coach.live?.status||data.source+" · 本機摘要"):"一般問答"});
+          coach.history=coach.history.slice(-10);coach.draft="";
+        }catch(e){
+          if(epoch===coach.epoch)coach.error=e.message||"未能取得回覆";
+        }finally{if(epoch===coach.epoch){coach.busy="";coachEnd()}}
+      }
+      function coachView(){
+        const personal=coach.scope==="personal",online=coach.key, busy=coach.busy;
+        const hints=personal?prompts:["輕鬆跑和閾值跑差在哪？","怎樣才算恢復夠了？","半馬如何分配體力？"];
+        return '<section class="hero stack coachTop">'+row('<div class="bar">VITA　/　'+(online?'OPENAI':online===null?'…':'離線')+'</div><h2>今天感覺如何？</h2>'+sub("告訴我你的體感、時間或目標，我們一起調整。"),buddy(false,levelOf(xp()),"coachPrefs"))+
+          '<div class="segments">'+btn("一般問答","coachMode","plain",!personal?"chosen":"")+btn("我的資料","coachMode","personal",personal?"chosen":"")+"</div>"+
+          (personal?row(sub(coach.live?.status||brand()+" · 本機紀錄，含補登"),btn("查看摘要","coachPreview","","ghost"))+
+            (S.brand==="COROS"?coachMCP()?btn("透過 COROS MCP 更新近 7 天","coachRefresh"):btn("連結 COROS","go","watch"):btn("前往手錶同步","go","watch"))+
+            sub("更新只供這次對話使用。切換模式或更新會開啟新對話。"):"")+
+          (online?sub("送出會將問題、最近 4 輪線上對話"+(personal?"及訓練摘要":"")+"傳至 OpenAI，依用量計費。"):
+            btn("設定 OpenAI 金鑰，開啟自由問答","coachPrefs","","wide"))+"</section>"+
+          '<div class="stack coachLog" aria-live="polite">'+coach.history.map(x=>
+            '<div class="chatMine">'+esc(x.q)+'</div><div class="chatReply">'+sub("VITA　·　"+x.via+"　·　"+x.source)+'<div>'+esc(x.answer)+'</div></div>').join("")+
+          (busy?row('<span class="mint">'+esc(busy)+'</span>',btn("停止等待","coachStop","","ghost")):"")+
+          (coach.error?'<div role="alert" class="hot">'+esc(coach.error)+'</div>':"")+"</div>"+
+          (busy?"":'<div class="coachChips">'+hints.map((x,i)=>btn(esc(x),"coachPrompt",x)).join("")+'</div>'+
+            '<section class="stack coachCompose"><textarea id="coachText" aria-label="問 VITA" rows="2" maxlength="600" placeholder="例如：我今天只有 25 分鐘，怎麼調整？">'+esc(coach.draft)+'</textarea>'+
+            row(online?btn("離線建議","coachLocal","","ghost"):sub("離線可回答常用問題"),btn(online?"問 VITA　›":"取得建議","coachSend","","cta"))+"</section>")+
+          (coach.history.length&&!busy?btn("清除這段對話","coachClear","","ghost"):"")+
+          sub("對話只在本次開啟期間保留。教練不會替你修改課表。");
+      }
       function home() {
         let t = session(today),
           w = week(today),
@@ -4656,7 +4896,7 @@
           tips = info();
         const cards=progressCards();
         cards.coach=
-          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${levelOf(level)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1)}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${levelBar(level)}${row(sub("今日 +" + todayXP() + " XP　·　" + levelText(level)), btn("今日安排 →", "day", today, "cta"))}</section>`;
+          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${levelOf(level)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1,levelOf(level),"openCoach")}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${btn("和 VITA 聊聊　›","openCoach","","wide")}${levelBar(level)}${row(sub("今日 +" + todayXP() + " XP　·　" + levelText(level)), btn("今日安排 →", "day", today, "cta"))}</section>`;
         cards.week=card(
             head("本週訓練", tag(weekly + " km")) +
               '<div class="week">' +
@@ -4899,6 +5139,8 @@
         return vitaPanel()+(
           card(
             head("偏好設定") +
+              tap("和 VITA 聊聊","openCoach") +
+              tap("VITA 教練 · OpenAI 金鑰與偏好","coachPrefs") +
               tap(brand() + " · 手錶與健康資料", "go", "watch") +
               Object.entries(toolName)
                 .map(([k, v]) =>
@@ -4931,7 +5173,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.24 (29)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
+                "VitaDay · 1.25 (30)　運動紀錄保存在本機。線上問答會將選定的內容傳至 OpenAI。",
               ),
           )
         );
@@ -5150,12 +5392,15 @@
         );
       }
       function draw() {
+        if(coach.brand!==S.brand||coach.day!==today||coach.authorized!==coachMCP()){
+          resetCoach();coach.draft="";coach.brand=S.brand;coach.day=today;coach.authorized=coachMCP();
+        }
         if (["boost","water"].includes(view) && S.features[view]===false) view="home";
         const order=["home","record","train","water","me","boost"];
         let tabs = ["home","record","train","water","boost","me"].filter(k=>S.features[k]!==false),
           active = tabs.includes(view)
             ? view
-            : view==="watch"?(tabs.includes(backstack.at(-1))?backstack.at(-1):"me"):view==="achievements"?"me": ["video","play"].includes(view)
+            : view==="watch"?(tabs.includes(backstack.at(-1))?backstack.at(-1):"me"):view==="coach"?(backstack.at(-1)==="me"?"me":"home"):view==="achievements"?"me": ["video","play"].includes(view)
               ? "train"
               : ["day", "body"].includes(view)
                 ? "record"
@@ -5173,7 +5418,7 @@
             record,
             train,
             video,
-            me, achievements,
+            me, achievements, coach:coachView,
             power,
             plan: cycle,
             gear,
@@ -5187,7 +5432,7 @@
           title +
           (tabs.includes(view)
             ? (view==="home"?btn("編輯","sortHome","","ghost"):"")+btn(esc(busy || brand()) + " ›", "go", "watch")
-            : "<i></i>") +
+            : view==="coach"?btn("設定","coachPrefs","","ghost"):"<i></i>") +
           '</header><div class="stack">' +
           (["train","video"].includes(view) ? '<div class="segments">'+
             btn("訓練計畫","switchTraining","train",view==="train"?"chosen":"")+
@@ -5212,8 +5457,24 @@
         month = "";
         tipIndex = 0;
       }
+      document.addEventListener("input",e=>{if(e.target.id==="coachText")coach.draft=e.target.value});
       function act(k, v) {
         switch (k) {
+          case "openCoach":return openCoach();
+          case "coachPrefs":return openCoach(true);
+          case "coachSave":return saveCoach();
+          case "coachRemove":return saveCoach(true);
+          case "coachMode":
+            if(coach.busy||v===coach.scope)return;
+            resetCoach(v);return draw();
+          case "coachRefresh":return refreshCoach();
+          case "coachPreview":return coachPreview();
+          case "coachClear":resetCoach(coach.scope);coach.draft="";return draw();
+          case "coachStop":coach.epoch++;coach.busy="";coach.error="已停止等待，送出的請求仍可能計費。";return draw();
+          case "coachPrompt":
+            coach.draft=v;$("#coachText").value=v;$("#coachText").focus();return;
+          case "coachLocal":return askCoach(true);
+          case "coachSend":return askCoach();
           case "close":
             closeBox();
             return;

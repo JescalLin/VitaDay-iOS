@@ -254,7 +254,33 @@ private final class MediaLoader: NSObject, URLSessionTaskDelegate {
         case "open":
             if let url = URL(string:value["url"] as? String ?? ""), url.scheme == "https",
                ["www.youtube.com","developer.garmin.com"].contains(url.host ?? "") { UIApplication.shared.open(url) }
+        case "coachKey":
+            do {
+                if let token = value["value"] as? String {
+                    guard token.isEmpty || (token.hasPrefix("sk-") && token.utf8.count <= 512 &&
+                        !token.contains(where: { $0.isWhitespace || $0.isNewline })) else { throw URLError(.badURL) }
+                    _ = try MobileVault.key("openai",update:token)
+                }
+                let present = try MobileVault.key("openai",update:nil)
+                script("response",[key,present.isEmpty ? "off" : "on"])
+            } catch { script("response",[key,"","無法存取教練金鑰"]) }
+        case "coachAsk":
+            Task {
+                do {
+                    let response = try await MobileTransport.askCoach(value["body"] as? String ?? "")
+                    script("response",[key,response])
+                } catch { script("response",[key,"","無法連線至 OpenAI"]) }
+            }
+        case "coachWeek":
+            guard store?.corosConnected == true else { script("response",[key,"","請先連結 COROS"]); return }
+            Task {
+                do {
+                    let week = try await COROSClient.coachWeek()
+                    script("response",[key,week])
+                } catch { script("response",[key,"","無法連線至 COROS"]) }
+            }
         case "secret":
+            guard value["name"] as? String == "garmin" else { script("response",[key,"","不支援的項目"]); return }
             do {
                 let out = try MobileVault.key(value["name"] as? String ?? "", update:value["value"] as? String)
                 script("response",[key,out])
@@ -323,7 +349,7 @@ struct MobileScreen: UIViewRepresentable {
     let bridge: MobileBridge
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
-        cfg.applicationNameForUserAgent = "VitaDay/1.24 (+https://github.com/JescalLin/VitaDay-iOS)"
+        cfg.applicationNameForUserAgent = "VitaDay/1.25 (+https://github.com/JescalLin/VitaDay-iOS)"
         cfg.allowsInlineMediaPlayback = true
         cfg.allowsPictureInPictureMediaPlayback = true
         cfg.userContentController.add(bridge,name:"vita")

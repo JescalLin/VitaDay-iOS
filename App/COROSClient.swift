@@ -464,6 +464,23 @@ extension COROSClient {
         return (result, missing)
     }
 
+    // Read only a bounded week of summaries. No export, GPS or write tools.
+    static func coachWeek() async throws -> [String:String] {
+        let now = Date(), cal = Calendar(identifier:.gregorian)
+        guard let from = cal.date(byAdding:.day,value:-6,to:now) else { throw Failure.invalidReply }
+        let dates = ["startDate":apiDate(Plan.key(from)),"endDate":apiDate(Plan.key(now))]
+        let connection = try await openConnection()
+        var result = [String:String]()
+        for (key, name) in [("acts","querySportRecords"),("sleep","querySleepOverview"),("rec","queryEvoLab"),("hrv","querySleepHrv")] {
+            var args: [String:Any] = dates
+            if key == "rec" { args = ["section":"recovery","days":7] }
+            if key == "acts" { args["limit"] = 50 }
+            if key == "hrv" { args = ["days":7] }
+            result[key] = try? await call(name,using:connection,arguments:args)
+        }
+        return result
+    }
+
     static func report(_ query: COROSReport) async throws -> String {
         let connection = try await openConnection()
         return try await call(query.method, using: connection, arguments: query.arguments)

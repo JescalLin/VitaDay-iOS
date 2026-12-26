@@ -16,12 +16,16 @@ extension Hydration {
 
 enum MobileVault {
     static func key(_ name: String, update: String?) throws -> String {
-        guard name == "garmin" else { throw URLError(.unsupportedURL) }
+        guard ["garmin","openai"].contains(name) else { throw URLError(.unsupportedURL) }
         let item: [String: Any] = [kSecClass as String:kSecClassGenericPassword,
             kSecAttrService as String:"VitaDay.watch", kSecAttrAccount as String:name]
         if let update {
             let data = Data(update.utf8)
-            if update.isEmpty { SecItemDelete(item as CFDictionary); return "" }
+            if update.isEmpty {
+                let status = SecItemDelete(item as CFDictionary)
+                guard status == errSecSuccess || status == errSecItemNotFound else { throw URLError(.cannotWriteToFile) }
+                return ""
+            }
             let fields: [String: Any] = [kSecValueData as String:data,
                 kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
             var status = SecItemUpdate(item as CFDictionary, fields as CFDictionary)
@@ -43,6 +47,25 @@ final class MobileTransport: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
         completionHandler(nil)
+    }
+    // A dedicated, non-redirecting request. The bridge never returns stored keys.
+    static func askCoach(_ body: String) async throws -> [String:Any] {
+        let token = try MobileVault.key("openai",update:nil)
+        guard !token.isEmpty else { return ["status":0] }
+        guard body.utf8.count <= 64000, let url = URL(string:"https://api.openai.com/v1/responses") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url:url, timeoutInterval:70)
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + token, forHTTPHeaderField:"Authorization")
+        request.setValue("application/json", forHTTPHeaderField:"Content-Type")
+        request.httpBody = Data(body.utf8)
+        let session = URLSession(configuration:.ephemeral,delegate:MobileTransport(),delegateQueue:nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data,res) = try await session.data(for:request)
+        let code = (res as? HTTPURLResponse)?.statusCode ?? -1
+        guard code == 200, data.count <= 512000 else { return ["status":code] }
+        return ["status":code,"body":String(decoding:data,as:UTF8.self)]
     }
     static func fetch(_ input: [String:Any]) async throws -> [String:Any] {
         guard let u = URL(string:input["url"] as? String ?? ""), u.scheme == "https",
