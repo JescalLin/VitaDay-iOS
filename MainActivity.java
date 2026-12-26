@@ -37,7 +37,9 @@ public class MainActivity extends Activity {
    android.graphics.Insets m=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
    v.setPadding(m.left,m.top,m.right,m.bottom);return in;
   });
-  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
+  WebSettings s=web.getSettings();
+  s.setUserAgentString(s.getUserAgentString()+" VitaDay/1.24 (+https://github.com/JescalLin/VitaDay-iOS)");
+  s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
     if(photoCallback!=null || !Arrays.asList(params.getAcceptTypes()).contains("image/*"))return false;
