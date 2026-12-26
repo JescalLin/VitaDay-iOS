@@ -328,13 +328,13 @@ struct MileageSummary {
         let mileage = RunningMileage(activities: plan.corosTraining.completed)
         week = calendar.dateInterval(of: .weekOfYear, for: date).map { mileage.distance(in: $0) } ?? 0
         month = calendar.dateInterval(of: .month, for: date).map { mileage.distance(in: $0) } ?? 0
-        target = plan.weeklyGoalKM
+        target = plan.monthlyGoalKM
     }
 
     var goalText: String {
-        guard let target else { return "設定每週目標" }
-        let remaining = Double(target) - week
-        return remaining <= 0 ? "本週已達標" : String(format: "還差 %.1f km", ceil(remaining * 10) / 10)
+        guard let target else { return "設定月目標" }
+        let remaining = Double(target) - month
+        return remaining <= 0 ? "本月已達標" : String(format: "還差 %.1f km", ceil(remaining * 10) / 10)
     }
 }
 
