@@ -189,6 +189,34 @@ private final class MediaLoader: NSObject, URLSessionTaskDelegate {
                 pendingWater = false
                 open(.water)
             }
+        case "activityHistory":
+            guard ready, let store, store.corosConnected else {
+                script("response",[key,"","請先連結 COROS"]); return
+            }
+            Task {
+                await store.syncActivityHistory()
+                script("response",[key,snapshot()])
+            }
+        case "daily66":
+            guard ready, let store, prefs["boost"] != false,
+                  let id = value["id"] as? String, let day = value["day"] as? Int,
+                  let index = value["index"] as? Int, let title = value["title"] as? String,
+                  let done = value["done"] as? Bool, let swap = value["swap"] as? Bool else {
+                script("response",[key,"","請重新整理任務"]); return
+            }
+            let now = Date()
+            let ok = store.update { plan in
+                guard let i = plan.challenges.indices.last else { return }
+                let round = plan.challenges[i]
+                guard round.id.uuidString == id, round.day(on:now) == day,
+                      round.tasks.indices.contains(index), round.canLog(day,now:now),
+                      round.mission(day,index).title == title,
+                      (round.checks[day]?.contains(index) == true) == done else { return }
+                if swap { plan.challenges[i].exchange(day,index,now:now) }
+                else { plan.challenges[i].toggle(index,day:day,now:now) }
+            }
+            if ok { script("response",[key,snapshot()]) }
+            else { script("response",[key,"","任務未儲存"]) }
         case "drink":
             guard ready, let store, let day = value["day"] as? String,
                   let date = Plan.date(forKey:day), date <= Date() else { return }
@@ -295,6 +323,7 @@ struct MobileScreen: UIViewRepresentable {
     let bridge: MobileBridge
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        cfg.applicationNameForUserAgent = "VitaDay/1.24 (+https://github.com/JescalLin/VitaDay-iOS)"
         cfg.allowsInlineMediaPlayback = true
         cfg.allowsPictureInPictureMediaPlayback = true
         cfg.userContentController.add(bridge,name:"vita")

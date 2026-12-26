@@ -611,7 +611,7 @@ private struct VitaDayVersionView: View {
                 Label("加入手錶切換、睡眠趨勢、週期課表、跑鞋與運動助理。", systemImage: "house.fill")
             }
             Section("第 18 版 · 2026 年 12 月 26 日") {
-                Label("升級加成 自動安排每日任務，支援計時、換題和心得。", systemImage: "sparkles")
+                Label("在「任務」查看每日健康清單、計時、換題與記錄心得。", systemImage: "sparkles")
                 Label("探索六個健康階段，累積經驗值、連勝和 66 張收藏卡。", systemImage: "star.fill")
                 Label("首頁與小工具同步任務，歷次挑戰與打卡紀錄保留。", systemImage: "clock.arrow.circlepath")
             }

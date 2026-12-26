@@ -51,9 +51,9 @@ struct ChallengeCard: View {
                 if let round, round.voyage != nil, active {
                     let xp = round.xp(through:day)
                     let count = round.checks[day]?.count ?? 0
-                    Banner66(day:day,title:"升級加成",line:"第 \(day) 天   ·   Lv. \(xp/150+1)\n" + (round.complete(day) ? "今日健康卡已解鎖  ›" : "任務 \(count)/\(round.tasks.count)   ·   進入健康階段  ›"))
+                    Banner66(day:day,title:"任務",line:"第 \(day) 天   ·   Lv. \(xp/150+1)\n" + (round.complete(day) ? "今日健康卡已解鎖  ›" : "任務 \(count)/\(round.tasks.count)   ·   查看今日任務  ›"))
                 } else {
-                    Banner66(day:1,title:"升級加成",line: round == nil ? "每天一組新任務\n點我開始  ›" : (round?.voyage == nil ? "舊紀錄已保留\n開始健康挑戰  ›" : "回顧挑戰  ›"))
+                    Banner66(day:1,title:"任務",line: round == nil ? "每天一組新任務\n點我開始  ›" : (round?.voyage == nil ? "舊紀錄已保留\n開始健康挑戰  ›" : "回顧挑戰  ›"))
                 }
             }.buttonStyle(.plain)
             if let round, active, round.voyage != nil, !round.complete(day),
@@ -220,7 +220,7 @@ struct ChallengeView: View {
             }
         }
         .background { VitaBackdrop(tint:.vitaPurple) }
-        .navigationTitle("升級加成").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("66 天健康任務").navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.success,trigger:feedback)
         .sheet(isPresented:$setting) {
             NavigationStack {

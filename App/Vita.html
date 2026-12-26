@@ -902,6 +902,58 @@
       .trackMap.mini {width:34%;max-width:160px;flex:none}
       .grid button.chosen {background:#234b47;color:#9efff0}
       @media(max-width:355px){.pbTile {padding:10px}.pbTile strong{font-size:21px}.medalGrid{gap:5px}.medal b{font-size:12px}}
+      .eventRow {display:grid;grid-template-columns:minmax(0,1fr) 39%;align-items:center;gap:3px;padding:0 0 0 13px;border-radius:13px;overflow:hidden;text-align:left;background:#242426;min-height:102px;width:100%}
+      .eventText {display:block;min-width:0;padding:12px 0}
+      .eventText strong,.monthSum strong {font-size:clamp(18px,5.6vw,25px);color:#fff;letter-spacing:-.5px;display:flex;gap:6px;align-items:center}
+      .monthSum {text-align:right}
+      .monthSum strong {justify-content:flex-end}
+      .eventText em {font-style:normal;font-size:14px}
+      .eventRow small {font-size:clamp(11px,3.2vw,14px);color:#b9b9be}
+      .gpsMap {display:block;position:relative;isolation:isolate;overflow:hidden;width:100%;aspect-ratio:5/4;background:#292c30;border-radius:12px}
+      .eventRow .gpsMap {border-radius:0;mask-image:linear-gradient(to right,transparent,black 10%);-webkit-mask-image:linear-gradient(to right,transparent,black 10%)}
+      .gpsMap .roadTile {max-width:none;position:absolute;filter:invert(1) grayscale(1) brightness(1.6);opacity:.62}
+      .gpsMap svg {position:absolute;inset:0;width:100%;height:100%}
+      .mapEmpty {text-align:center;font-size:11px;color:#b3b4b9}
+      .mapEmpty small {font-size:11px;color:var(--m)}
+      .mapCredit {text-align:right;color:#bcbec4;font-size:11px}
+      .feedTools {display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .feedTools select {width:auto;max-width:55%;min-width:104px}
+      .feedTools b {font-size:19px}
+      .segments button {font-size:clamp(12px,3.5vw,15px)}
+      .dailyItem {display:flex;align-items:center;background:#252527;border-radius:14px;gap:3px}
+      .dailyCheck {flex:1;display:flex;gap:10px;align-items:center;text-align:left;background:none;min-width:0;line-height:1.5}
+      .dailyCheck small {font-weight:400;color:#bcbcc3;margin-top:2px}
+      .tick {border-radius:50%;width:23px;height:23px;flex:none;display:grid;place-items:center;border:1.5px solid #898991}
+      .checked .tick,.calendar66 .done {color:#111;background:var(--m);border-color:var(--m)}
+      .checked {color:var(--m)}
+      .dailyItem .ghost {flex:none;padding-inline:12px;min-width:52px}
+      .dailyCheck.checked {text-decoration:none}
+      .dailyCheck:active .tick {transform:scale(.88)}
+      .calendar66 {display:grid;gap:4px;grid-template-columns:repeat(7,minmax(0,1fr))}
+      .calendar66 span {border-radius:7px;background:#303033;display:grid;place-items:center;height:32px;font-size:13px}
+      .calendar66 .current {outline:2px solid #ffaf72}
+      #fitProgress:empty {display:none}
+      #fitProgress {color:var(--m)}
+      .dailyItem .dailyCheck{min-height:52px}
+      .feedCredit {position:sticky;top:76px;background:#19191af5;padding-block:4px;z-index:1}
+      .eventText small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;margin-top:5px}
+      .eventText strong {font-size:clamp(19px,5.7vw,24px)}
+      .monthSum strong {font-size:25px}
+      .row>.grow, .stack>*,.row>*,.questCard,.dailyCheck span {min-width:0;overflow-wrap:anywhere}
+      .row>button:not(.grow) {flex-shrink:0;max-width:56%}
+      .row .tag {white-space:normal}
+      .row>.buddy {max-width:40%}
+      .row>h2 {text-wrap:balance}
+      .row>.grow>h2 {line-height:1.3}
+      .week button small {font-variant-numeric:tabular-nums}
+      button:focus-visible {outline:2px solid #fcbd85;outline-offset:2px}
+      @media(max-width:355px){
+        section{padding:12px}.row{gap:6px}.bar{font-size:10px}
+        .week button small {font-size:10px}.dailyCheck {padding:10px 8px}
+        .eventRow{padding-left:8px}.eventText strong{gap:4px}
+        .questCard .cta, header button {padding-inline:9px}
+      }
+      @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
     </style>
   </head>
   <body>
@@ -985,7 +1037,7 @@
             timeout = setTimeout(() => {
               delete pending[key];
               reject(Error("連線逾時"));
-            }, 48000);
+            }, action==="activityHistory"?1800000:48000);
           pending[key] = (r, e) => {
             clearTimeout(timeout);
             delete pending[key];
@@ -1046,6 +1098,7 @@
         dlg.innerHTML = `<div class="row"><h2>${esc(title)}</h2>${btn("關閉", "close", "", "ghost")}</div><div class="stack">${body}</div>`;
         if (!dlg.open) dlg.showModal();
         dlg.scrollTop = 0;
+        showTiles();
       }
       function btn(t, k, v = "", cl = "") {
         return `<button type="button" class="${cl}" data-k="${k}" data-v="${esc(v)}">${t}</button>`;
@@ -1106,7 +1159,7 @@
           day: "當日安排",
           play: "播放課程",
           watch: "手錶與健康資料",
-          boost: "升級加成",
+          boost: "任務",
           water: "飲水",
           supp: "保健品",
           race: "賽事倒數",
@@ -1425,21 +1478,7 @@
           }
         };
       }
-      async function garmin(key, from, to, request = mobileFetch) {
-        const session=await garminSession(key,request), read=session.json;
-        const obj = empty(),
-          failed = [],
-          range = "?startDate=" + from + "&endDate=" + to;
-        for (let start = 0; start < 1000; start += 100) {
-          const a = await read(
-            "/activitylist-service/activities/search/activities" +
-              range +
-              "&start=" +
-              start +
-              "&limit=100",
-          );
-          if(a==null) break;
-          if (!Array.isArray(a)) throw Error("Garmin 活動格式無效");
+      function mergeGarminActivities(obj,a){
           for (const x of a) {
             const kind = x.activityType?.typeKey || x.activityType?.key || "other";
             if (!x.startTimeLocal || !x.activityId) continue;
@@ -1457,6 +1496,23 @@
               cadence: x.averageRunningCadenceInStepsPerMinute,
             };
           }
+      }
+      async function garmin(key, from, to, request = mobileFetch) {
+        const session=await garminSession(key,request), read=session.json;
+        const obj = empty(),
+          failed = [],
+          range = "?startDate=" + from + "&endDate=" + to;
+        for (let start = 0; start < 1000; start += 100) {
+          const a = await read(
+            "/activitylist-service/activities/search/activities" +
+              range +
+              "&start=" +
+              start +
+              "&limit=100",
+          );
+          if(a==null) break;
+          if (!Array.isArray(a)) throw Error("Garmin 活動格式無效");
+          mergeGarminActivities(obj,a);
           if (a.length < 100) break;
         }
         function add(d, fields) {
@@ -1860,11 +1916,21 @@
         let init = await call("initialize", {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "VitaDay", version: "1.23" },
+          clientInfo: { name: "VitaDay", version: "1.24" },
         });
         headers["MCP-Protocol-Version"] = init.protocolVersion;
         if (headers["Mcp-Session-Id"])
           await call("notifications/initialized", {});
+        if(report==="history"){
+          const query=async(name,args)=>{
+            const response=await call("tools/call",{name,arguments:args});
+            return response.content.map(c=>c.text).join("\n");
+          };
+          return {
+            history:(start,end)=>query("querySportRecords",{startDate:start.replaceAll("-",""),endDate:end.replaceAll("-",""),limit:50}),
+            fit:args=>query("queryActivityFitFileDownloadUrls",args)
+          };
+        }
         if(report){
           if(!["queryPersonalRecords","queryActivityFitFileDownloadUrls"].includes(report)) throw Error();
           const result=await call("tools/call",{name:report,arguments:reportArgs});
@@ -1918,7 +1984,7 @@
         }
         if (!n) throw Error("請檢查 COROS 授權");
         S.status = failed.length
-          ? "部分未取得 · " + failed.join("、")
+          ? "部分未取得 · " + failed.map(x=>({acts:"運動",sleep:"睡眠",health:"健康",rec:"恢復",load:"負荷",evo:"跑步能力",hrv:"HRV",plan:"課表"})[x]||x).join("、")
           : "同步完成";
         if(activitiesRead) return {
           async fit(args){
@@ -1986,7 +2052,7 @@
                 busy ||
                   (ios && !gar && !hc
                     ? "COROS 連結與報表"
-                    : "連結 / 同步近 30 天"),
+                    : hc?"讀取 Health Connect":"同步近期資料"),
                 "sync",
                 "",
                 "wide cta",
@@ -3594,6 +3660,48 @@
         }
         return points;
       }
+      function trackMap(points,big=false) {
+        if(!points?.length) return "";
+        const rad=Math.PI/180, projection=points.map(p=>p?[(p[1]+180)/360,(1-Math.asinh(Math.tan(Math.max(-85.0511,Math.min(85.0511,p[0]))*rad))/Math.PI)/2]:null);
+        const valid=projection.filter(Boolean);
+        if(valid.length<2) return "";
+        const xs=valid.map(p=>p[0]),ys=valid.map(p=>p[1]);
+        const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
+        const width=big?320:140,height=big?256:112,pad=big?26:17;
+        const fit=Math.min((width-2*pad)/(w||1e-9),(height-2*pad)/(h||1e-9));
+        const z=Math.max(0,Math.min(17,Math.floor(Math.log2(fit/256))));
+        const scale=Math.min(fit,256*2**18), tile=scale/2**z;
+        const left=(x+w/2)*scale-width/2, top=(y+h/2)*scale-height/2;
+        const pct=(v,base)=>(v*100/base).toFixed(4)+"%";
+        let tiles="";
+        if(S.mapStreets) {
+          for(let a=Math.floor(left/tile);a*tile<left+width;a++) for(let b=Math.floor(top/tile);b*tile<top+height;b++) {
+            if(a<0||b<0||a>=2**z||b>=2**z) continue;
+            tiles+='<img class="roadTile" alt="" data-tile="'+z+'/'+a+'/'+b+'" style="left:'+pct(a*tile-left,width)+';top:'+pct(b*tile-top,height)+';width:'+pct(tile+.35,width)+';height:'+pct(tile+.35,height)+'">';
+          }
+        }
+        const xy=p=>[(p[0]*scale-left).toFixed(2),(p[1]*scale-top).toFixed(2)];
+        const line=projection.map((p,i)=>!p?"":(projection[i-1]?"L":"M")+xy(p).join(" ")).join("");
+        const dot=(p,c,r)=>'<circle cx="'+xy(p)[0]+'" cy="'+xy(p)[1]+'" r="'+r+'" fill="'+c+'" stroke="white" stroke-width="1.4"/>';
+        return '<span class="gpsMap">'+tiles+'<svg role="img" aria-label="GPS 路線，綠色起點、紅色終點" viewBox="0 0 '+width+' '+height+'"><path d="'+line+'" stroke="#131719" stroke-width="5.6" fill="none"/><path d="'+line+'" stroke="#e4fc38" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'+
+          dot(valid[0],"#20cc68",big?7:5.8)+dot(valid.at(-1),"#ff425b",big?4.8:3.8)+'</svg></span>';
+      }
+      let mapObserver;
+      function showTiles() {
+        if(!window.IntersectionObserver) return;
+        mapObserver?.disconnect();
+        mapObserver=new IntersectionObserver(entries=>{
+          for(const {target:img,isIntersecting} of entries) if(isIntersecting && img.isConnected) {
+            mapObserver.unobserve(img);
+            img.onerror=()=>img.remove();
+            img.src="https://tile.openstreetmap.org/"+img.dataset.tile+".png";
+          }
+        });
+        document.querySelectorAll("img[data-tile]:not([src])").forEach(img=>mapObserver.observe(img));
+      }
+      function mapCredit() {
+        return !S.mapStreets?"":'<div class="mapCredit">© OpenStreetMap contributors · ODbL</div>';
+      }
       function trackSVG(track,small=false){
         if(!track?.length) return "";
         const lat=track.map(p=>p[0]),lon=track.map(p=>p[1]),left=Math.min(...lon),top=Math.max(...lat);
@@ -3683,19 +3791,39 @@
           (S.brand==="COROS"?btn(refreshingPR?"更新中…":"更新 COROS 個人紀錄","refreshPR","","ghost")+
             (S.recordUpdate?sub("上次更新 "+S.recordUpdate):""):"")+
           sub("比較手錶個人紀錄、全力實績及同距離整場用時。整場距離可多 3%，半馬與全馬下限取至小數第二位。不用平均配速推算分段。")+
-          btn("查看跑步活動","go","record"));
+          btn("查看運動清單","allSports"));
       }
-      function runListTile([key,x]){
-        const r=activityRef(key,x);
-        return btn('<div class="grow"><b>'+km(x.km)+' km</b>'+sub(clock(x.sec)+"　"+racePace(x))+
-          sub(x.day.slice(5).replace("-","/")+" · "+runTitle(r))+'</div>'+trackSVG(routeOf(r),true)+'<span>›</span>',"runInfo",key,"row pbTile");
+      function eventSpeed(e) {
+        const {sec,km:dist}=e.r;
+        if(!(sec>0&&dist>0)) return "";
+        return e.r.run||e.type==="步行"?clock(sec/dist)+" /km":(dist*3600/sec).toFixed(1)+" km/h";
       }
+      function eventIcon(type) {
+        const bike=type==="騎行";
+        const d=bike?"M7 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0M25 17a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 17l5-9 5 9H3M13 17l5-9H8M21 17L17 4h-3M6 7h4":type==="跑步"?marks.ability:"M3 12h5l3-9 4 18 3-9h3";
+        return '<svg width="23" height="23" viewBox="-2 0 28 24" fill="none" stroke="'+(bike?"#39cb83":"#ffbf44")+'" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+      }
+      const eventCard=e=>btn('<span class="eventText"><strong>'+eventIcon(e.type)+(e.r.km>0?Number(e.r.km).toFixed(2)+' <em>km</em>':e.type)+'</strong>'+
+        sub([clock(e.r.sec),eventSpeed(e)].filter(Boolean).join("　"))+sub(e.r.day.slice(5).replace("-","/")+"　"+e.title)+'</span>'+
+        (e.track?.length?trackMap(e.track):'<span class="mapEmpty">'+(indoor(e.r)?"室內運動":"無 GPS 軌跡")+'<small>查看詳情 ›</small></span>'),"runInfo",e.k,"eventRow");
+      let feedFilter="全部",feedLimit=25;
       function monthActivity(m){
-        const runs=allRuns().filter(([,r])=>r.day.startsWith(m));
-        return card(head("跑步活動 · "+m.replace("-"," / "),tag(km(sum(runs.map(([,r])=>+r.km)))+" km"))+
-          sub(runs.length+" 次跑步　·　"+clock(sum(runs.map(([,r])=>+r.sec||0))))+
-          (runs.map(runListTile).join("") || sub("這個月沒有跑步活動。"))+
-          row(btn("手動新增","manual",today),btn("連結手錶或匯入 TCX","go","watch","ghost")));
+        const list=[...Object.entries(db().activities),...Object.entries(S.manual)]
+          .filter(([,r])=>r.day && r.day.startsWith(m) && r.day<=today)
+          .map(([k,r])=>{
+            const a=activityRef(k,r);
+            const type=r.run?"跑步":/cycl|bike|biking|騎|單車|自行車/i.test(r.kind)?"騎行":/walk|步行|健走/i.test(r.kind)?"步行":"其他";
+            return {k,r,type,title:runTitle(a),track:routeOf(a)};
+          }).filter(e=>feedFilter==="全部" || (feedFilter==="有地圖"?e.track?.length:e.type===feedFilter))
+          .sort((a,b)=>b.r.day.localeCompare(a.r.day));
+        const distance=sum(list.map(e=>+e.r.km||0)),hours=sum(list.map(e=>+e.r.sec||0))/3600;
+        return card('<div class="feedTools"><b>運動紀錄</b><select id="feedFilter" aria-label="篩選運動">'+
+          ["全部","跑步","騎行","步行","其他","有地圖"].map(x=>'<option '+(feedFilter===x?"selected":"")+'>'+x+'</option>').join("")+'</select></div>'+
+          row("<h2>"+m.replace("-"," / ")+"</h2>",'<div class="monthSum"><strong>'+distance.toFixed(2)+' km</strong>'+sub(list.length+" 次運動 · "+hours.toFixed(1)+" 小時")+'</div>')+
+          (list.some(e=>e.track?.length)&&S.mapStreets?'<div class="feedCredit">'+mapCredit()+'</div>':"")+
+          (list.slice(0,feedLimit).map(eventCard).join("")||sub("本月沒有符合條件的活動。"))+
+          (list.length>feedLimit?btn("顯示更多活動","moreEvents"):"")+
+          row(btn("手動新增","manual",today),btn("手錶與路線同步","go","watch","ghost")));
       }
       let selectedRun=null;
       function showRun(r){
@@ -3704,13 +3832,13 @@
         const route=routeOf(r);
         const pb=r.index!=null?row("<b>"+raceClasses[r.index][0]+" 最快</b>",tag(clock(r.time)))+
           sub(r.method+" · "+racePace({km:raceClasses[r.index][1],sec:r.time})):"";
-        modal(r.index!=null?"個人最佳":"跑步活動",head(esc(runTitle(r)),btn("命名","nameRun","","ghost"))+
+        modal(r.index!=null?"個人最佳":"運動詳情",head(esc(runTitle(r)),btn("命名","nameRun","","ghost"))+
           sub(r.day+" · "+(r.source==="manual"?"匯入或補登":r.source))+pb+
           (r.summaryOnly?sub("本機尚未同步這場活動。"+(r.label?"活動編號 "+r.label:"")):
-            row("<b>全程 "+km(r.km)+" km</b>",clock(r.sec)+"　"+racePace(r)))+
-          (indoor(r)?sub("室內跑步沒有戶外路線。"):route?
-            trackSVG(route,false)+sub("北方朝上　·　綠色起點　·　紅色終點")+
-            (ios?btn("開啟街道地圖","streetMap","","cta"):"")+btn("移除本機路線","removeTrack","","ghost"):
+            row("<b>"+(r.km>0?"全程 "+km(r.km)+" km":"未記錄距離")+"</b>",clock(r.sec)+"　"+(r.run?racePace(r):r.sec&&r.km?(r.km*3600/r.sec).toFixed(1)+" km/h":"")))+
+          (indoor(r)?sub("室內運動沒有戶外路線。"):route?
+            (S.mapStreets?trackMap(route,true)+mapCredit():trackSVG(route,false))+sub("北方朝上　·　綠色起點　·　紅色終點")+
+            (ios?btn("開啟街道地圖","streetMap","","cta"):"")+btn(S.mapStreets?"關閉街道底圖":"顯示街道底圖","streetTiles")+btn("移除本機路線","removeTrack","","ghost"):
             sub(S.noTrack?.[r.ref]?"活動檔沒有 GPS 軌跡，可手動重試或匯入路線。":"還沒有 GPS 軌跡，可匯入這場活動的路線。")+
             (canFit(r)?
               btn("從 "+r.source+" 下載此場 FIT 並顯示路線","requestFit","","cta"):"")+
@@ -3732,26 +3860,100 @@
       const fitID=r=>r.source==="Garmin"?/^g(\d+)$/.exec(r.key)?.[1]:
         r.source==="COROS" && [100,102,103].includes(r.sport)?r.label:null;
       const canFit=r=>r.run && !r.summaryOnly && !indoor(r) && !!fitID(r);
+      let pauseFit=false;
+      const fitDelay=()=>typeof document.visibilityState==="string"?
+        new Promise(resolve=>setTimeout(resolve,450)):Promise.resolve();
+      const checkpoint=()=>send("save",{text:JSON.stringify(S)});
+      document.addEventListener("visibilitychange",()=>{
+        if(document.hidden && routeJob)checkpoint();
+      });
+      function reportFit(text){
+        fitProgress=text;
+        const node=$("#fitProgress");
+        if(node)node.textContent=text;
+      }
       function routeSettings(){
         const source=S.brand, on=fitEnabled(source);
-        if(source==="Health") return "";
+        if(source==="Health")return "";
         const connected=source==="Garmin"?S.linked:(ios?N.connected:S.cdate);
-        return card(head("同步 FIT 路線",tag(on?"已開啟":"未開啟"))+
-          sub("跟著 "+source+" 同步近 30 天的戶外跑步，優先補最新場次。只保存 GPS 路線，略過已取得和手動移除的路線。")+
-          (source==="COROS"?sub("每場會使用 COROS 每日 FIT 匯出額度。"):"")+
-          btn(on?"關閉自動同步":"開啟自動同步","autoFit",source,on?"wide":"wide cta")+
-          (fitProgress?sub(esc(fitProgress)):sub(esc(S.fitStatus?.[source]||""))+
-            (connected?btn("立即補齊近 30 天路線","fillRoutes",source,"wide ghost"):"")));
+        const remaining=fitCandidates(source,true).length;
+        const stored=Object.keys(S.tracks||{}).filter(k=>k.startsWith(source+":")).length;
+        return card(head("FIT 路線",tag(source))+
+          btn(S.mapStreets?"街道底圖 · 已開啟":"街道底圖 · 已關閉","streetTiles","","ghost")+
+          row("<b>已儲存 "+stored+" 條</b>",sub("待下載 "+remaining+" 場"))+
+          sub("依時間由新到舊讀取戶外跑步。手機只保留 GPS 軌跡，已取得、無定位和手動移除的路線會略過。")+
+          (source==="COROS"?sub("每場會使用 COROS 匯出額度，用完後可在額度恢復時接續。"):"")+
+          '<small role="status" id="fitProgress">'+esc(fitProgress||S.fitStatus?.[source]||"")+'</small>'+
+          (routeJob?btn(pauseFit?"正在暫停…":"暫停下載","pauseFit","","wide"):
+          (connected?btn("補齊全部歷史路線","fillRoutes",source,"wide cta"):sub("請先連結 "+source+"。"))+
+          btn(on?"關閉自動同步":"開啟自動同步","autoFit",source,"wide"))+
+          sub(on?"已啟用自動同步，每次同步手錶時會補齊已匯入的活動。":"自動同步已關閉，仍可單次下載。"));
       }
       function fitCandidates(source,force){
-        if(source!==S.brand || !["Garmin","COROS"].includes(source)) return [];
-        const first=shift(today,-29);
-        return Object.entries(S.sources[source].activities)
-          .map(([key,r])=>activityRef(key,r))
-          .filter(r=>canFit(r) && r.day>=first && r.day<=today && (r.sec>0 || r.km>0) &&
-            !routeOf(r) && !S.hiddenTracks?.[r.ref] && (force || (!S.noTrack?.[r.ref] && S.fitAttempts?.[r.ref]!==today)))
+        if(source!==S.brand || !["Garmin","COROS"].includes(source))return [];
+        return Object.entries(S.sources[source].activities).map(([key,r])=>activityRef(key,r))
+          .filter(r=>canFit(r) && r.day && r.day<=today && (r.sec>0 || r.km>0) &&
+            !routeOf(r) && !S.hiddenTracks?.[r.ref] && !S.noTrack?.[r.ref] &&
+            (force || S.fitAttempts?.[r.ref]!==today))
           .sort((a,b)=>b.day.localeCompare(a.day));
       }
+      // Garmin's unfiltered activity index is paginated. Re-read the last page
+      // after interruption to tolerate new activities and merge by stable ID.
+      async function indexGarmin(api){
+        const seen=new Set();
+        let offset=Math.max(0,(S.garminOffset||0)-100);
+        while(!pauseFit){
+          reportFit("正在整理 Garmin 活動 · 已讀取 "+offset+" 筆");
+          const rows=await api.json("/activitylist-service/activities/search/activities?start="+offset+"&limit=100&sortOrder=desc");
+          if(rows!=null&&!Array.isArray(rows))throw Error("Garmin 回傳的活動格式有誤");
+          if(!rows?.length){
+            if(offset>0 && !seen.size){offset=0;delete S.garminOffset;continue}
+            delete S.garminOffset;checkpoint();break;
+          }
+          const pageKey=rows.map(x=>x.activityId).join(",");
+          if(seen.has(pageKey))throw Error("Garmin 分頁重複，請稍後再試");
+          seen.add(pageKey);
+          mergeGarminActivities(S.sources.Garmin,rows);
+          offset+=rows.length;
+          S.garminOffset=offset;
+          checkpoint();
+          await fitDelay();
+        }
+      }
+      async function indexCoros(api){
+        // COROS can truncate a response. Only advance after a complete window.
+        let end=S.fitBefore||today;
+        while(end>="1970-01-01" && !pauseFit){
+          let days=end<"2018-01-01"?3650:365;
+          while(!pauseFit){
+            const first=shift(end,1-days)<"1970-01-01"?"1970-01-01":shift(end,1-days);
+            reportFit("正在整理 COROS 活動 · "+first+" 至 "+end);
+            let raw;
+            try{raw=(await api.history(first,end)).trim().replaceAll("\r","")}
+            catch(e){
+              if(days<=1||!/逾時|timeout/i.test(e.message))throw e;
+              days=Math.max(1,Math.floor(days/2));await fitDelay();continue;
+            }
+            if(raw.startsWith('"'))raw=JSON.parse(raw);
+            const data=parse("acts",raw), rows=Object.values(data.activities);
+            const count=Number(raw.match(/\((\d+)\s+records?\)/i)?.[1]||0);
+            if(!rows.length&&!/^No sport records|^Sport Records.*\(0 records\)/i.test(raw))throw Error("無法確認歷史活動，已保留進度");
+            if(rows.some(r=>r.day<first||r.day>end))throw Error("活動日期範圍有誤");
+            if(rows.length>=50 || count>rows.length || (raw.match(/^\d+\.\s/gm)||[]).length>rows.length){
+              if(first===end)throw Error(end+" 的活動資料不完整，已保留進度");
+              days=Math.max(1,Math.floor(days/2));
+              await fitDelay();continue;
+            }
+            mergeData(S.sources.COROS,data);
+            end=shift(first,-1);
+            S.fitBefore=end;
+            if(end<"1970-01-01") delete S.fitBefore;
+            checkpoint();
+            await fitDelay();break;
+          }
+        }
+      }
+
       async function fetchTrack(r,client){
         if(!canFit(r)) throw Error("這場沒有可下載的路線");
         let data;
@@ -3773,53 +3975,71 @@
            !document.activeElement.matches("input,select,textarea")) draw();
       }
       async function syncRoutes(source,client=null,force=false){
-        if(routeJob || source!==S.brand || (!force && !fitEnabled(source))) return;
-        const list=fitCandidates(source,force);
-        if(!list.length){
-          if(force) toast("近 30 天沒有待補的戶外跑步路線");
-          return;
-        }
-        routeJob=true;
-        let added=0,failed=0,noGPS=0,stopped="";
-        try {
+        if(routeJob || source!==S.brand || (!force && !fitEnabled(source)))return;
+        if(!force&&!fitCandidates(source,false).length)return;
+        routeJob=true;pauseFit=false;
+        let added=0,failed=0,noGPS=0,stopped="",notice="",consecutive=0;
+        fitProgress="正在讀取活動清單…";
+        updateFitUI();
+        try{
           S.fitAttempts=Object.fromEntries(Object.entries(S.fitAttempts||{}).filter(([,day])=>day===today));
-          if(source==="Garmin" && !client) client=await garminSession(await secret("garmin"));
+          if(source==="Garmin"&&!client)client=await garminSession(await secret("garmin"));
+          if(force){
+            try{
+              if(source==="Garmin")await indexGarmin(client);
+              else if(ios){
+                reportFit("正在同步 COROS 歷史活動，請保持 App 開啟");
+                const result=await rpc("activityHistory");
+                refresh(result);
+                if(!result.historyComplete)notice="尚有歷史活動未同步";
+              }else{
+                client=await corosAndroid(today,"history");
+                await indexCoros(client);
+              }
+            }catch(e){
+              if([401,403,429].includes(e.status))throw e;
+              notice="活動清單未讀完，先處理已匯入的場次";
+            }
+          }
+          const list=fitCandidates(source,force);
           for(const [i,r] of list.entries()){
-            if(source!==S.brand || (!force && !fitEnabled(source))){stopped="已停止";break}
-            if(routeOf(r) || S.hiddenTracks?.[r.ref]) continue;
-            fitProgress="正在同步路線 "+(i+1)+" / "+list.length;
-            if(view==="watch") updateFitUI();
+            if(pauseFit || source!==S.brand || (!force && !fitEnabled(source)))break;
+            if(routeOf(r) || S.noTrack?.[r.ref] || S.hiddenTracks?.[r.ref])continue;
+            reportFit("正在下載 "+(i+1)+" / "+list.length+" · "+r.day);
             S.fitAttempts[r.ref]=today;
             try{
               const track=await fetchTrack(r,client);
-              if(!track){(S.noTrack??={})[r.ref]=true;noGPS++;continue}
-              if(!routeOf(r) && !S.hiddenTracks?.[r.ref] && (force || fitEnabled(source))){
-                if(S.noTrack) delete S.noTrack[r.ref];
-                (S.tracks??={})[r.ref]=track;
-                added++;
+              consecutive=0;
+              if(!track){(S.noTrack??={})[r.ref]=true;noGPS++}
+              else if(!routeOf(r) && !S.hiddenTracks?.[r.ref] && (force||fitEnabled(source))){
+                (S.tracks??={})[r.ref]=track;added++;
               }
-            } catch(e){
-              failed++;
+            }catch(e){
+              failed++;consecutive++;
               if([401,403,429].includes(e.status)){stopped=e.message;break}
               if(source==="COROS" && (e.message==="未取得 FIT 連結" || /COROS|tools\/call/.test(e.message))){
                 stopped="請檢查授權或匯出額度";break;
               }
-            } finally {
-              // Checkpoint without asking the iOS widget to refresh for every file.
-              send("save",{text:JSON.stringify(S)});
+              if(consecutive>=3){stopped="連續下載失敗，請檢查網路後再試";break}
+            }finally{
+              // Bound full-state writes on long histories, with a final save on pause/error.
+              if(i%5===0)checkpoint();
             }
+            if(i<list.length-1)await fitDelay();
           }
-        } catch(e){stopped=e.message}
-        finally {
+        }catch(e){stopped=e.message}
+        finally{
           fitProgress="";routeJob=false;
-          const report="新增 "+added+" 條路線"+(noGPS?" · "+noGPS+" 場無定位":"")+
-            (failed?" · "+failed+" 場未取得":"")+(stopped?" · "+stopped:"");
+          const remaining=fitCandidates(source,true).length;
+          const report=[pauseFit?"已暫停":stopped,notice,"新增 "+added+" 條路線",noGPS?noGPS+" 場無定位":"",
+            failed?failed+" 場未取得":"",remaining?"尚有 "+remaining+" 場可接續":""].filter(Boolean).join(" · ");
           (S.fitStatus??={})[source]=today+" · "+report;
-          save();updateFitUI();
+          pauseFit=false;save();updateFitUI();
           if(source===S.brand) toast(source+" · "+report);
-          if(selectedRun && dlg.open && routeOf(selectedRun) && dlg.innerHTML.includes('data-k="requestFit"')) showRun(selectedRun);
+          if(selectedRun && dlg.open && routeOf(selectedRun) && dlg.innerHTML.includes('data-k="requestFit"'))showRun(selectedRun);
         }
       }
+
       async function getFit(r){
         if(routeJob || busy) return toast("同步進行中，請稍後再試");
         if(!canFit(r)) return;
@@ -3899,7 +4119,7 @@
               sub([h.start&&h.start+" 接取",h.end&&h.end+(complete?" 完成":" 放棄"),h.source].filter(Boolean).join(" · "))+
               (m&&h.progress!=null?bar(h.progress/m.target)+sub(h.progress+" / "+m.target+" "+m.unit):"")+"</div>";
           }).join("")||sub("尚未接過跑步任務。"))+
-          (S.features.boost?btn("前往升級加成","go","boost","cta"):sub("可在「我的」重新開啟升級加成。")));
+          (S.features.boost?btn("前往任務","go","boost","cta"):sub("可在「我的」重新開啟任務。")));
       }
       function medals(best,history){
         const lv=levelOf(xp()),kmTotal=sum(allRuns().map(([,x])=>+x.km));
@@ -4073,23 +4293,88 @@
       const nativeDaily=()=>ios && N.boostTotal>0;
       const dailyCount=()=>nativeDaily()?N.boostCount:(S.boost?.[today]?.length||0);
       const dailyTotal=()=>nativeDaily()?N.boostTotal:3;
+      const prompts66=[
+        ["走到窗邊，找三種顏色","換個地方喝第一口水","出門前看一眼天空","整理今天要帶的包","把書放在早餐旁","聽一段平常忽略的聲音","走一小段不同的路","把鑰匙放在固定的位置","寫下今天最期待的事","替明天留一個小驚喜","選一件想保留的晨間習慣"],
+        ["關掉雜頁，只做最重要的一步","把待辦改成一句動詞開頭的話","替卡住的問題畫一張草圖","寫下三件今天可以先不做的事","用紙筆拆出下一步","把一件小事做到可以交出去","只讀一段，不切換視窗","替常被打斷的工作設一道界線","把一個難題講給自己聽","整理一條可重複使用的流程","回想今天最專心的時刻"],
+        ["鬆開肩膀，安靜聽呼吸","記下腦中反覆出現的一句話","關掉背景聲，留一段安靜","替明天的自己寫一張便條","坐到窗邊慢慢看遠方","留意腳底接觸地面的感覺","把今天沒做完的事排到明天","找一個最舒服的角落靜坐","把一件擔心的事寫在紙上","調暗燈光，替今天收尾","列出這週讓你放鬆的三件事"],
+        ["看今天的課表，選出最重要的一件事","檢查跑鞋與鞋帶","替下次出門安排一條短路線","記下上次跑步最舒服的一段","整理下次訓練要穿的衣服","翻一筆跑步紀錄，找出配速變化","想像下一次起跑的前幾步","檢查耳機和手錶電量","寫下今天雙腿的感覺","找一個沿途可以折返的地標","替這週的自己寫一句賽後評語"],
+        ["翻開手邊的書，讀完一小段","抄一句今天用得上的話","挑一個陌生的詞查意思","寫下一個想弄懂的問題","用一句話解釋昨天學到的事","找出一個跟你想法相反的觀點","把一個概念畫成三個方框","重讀以前畫線的一段文字","拿生活中的小事舉一個例子","把筆記縮成十個字","選一個想在明天試用的觀念"],
+        ["寫下今天想感謝的人","傳一句具體的鼓勵","回想一場讓你笑出來的對話","替家人做好一件順手的小事","聽身邊的人把一句話講完","想一個值得約朋友去的地方","寫一句想對過去的自己說的話","挑一張照片，記下背後的故事","把一句抱怨改成清楚的請求","稱讚自己今天做對的一件事","想一想誰讓這週輕鬆了一點"],
+        ["把手機翻面，專心享受手邊的飲品","關掉一個不必要的通知","把最常滑的 App 移出首頁","讓餐桌暫時沒有螢幕","排隊時看四周，不拿手機","把充電線移到床邊以外","刪掉一張多餘的截圖","整理一頁主畫面","拿起手機前先說出目的","關掉自動播放或靜音一個頻道","看看今天最常開的 App"],
+        ["清出桌上一個手掌大的空位","把一件物品送回原位","打開拖最久的檔案，動手改一行","把第一步縮到現在就做得完","準備好明天第一件事的工具","丟掉或回收一件用不到的東西","把卡住的事拆成三小步","把下載資料夾裡一個檔案歸位","完成一個一直忘記的小動作","替明天留一張開工提示","找出這週最有效的開始方式"],
+        ["找個有靠背的地方放空","播放一段喜歡的音樂","看著天空讓念頭自己飄走","替自己留一段不用回訊息的時間","找一種喜歡的氣味","換上讓身體自在的衣服","把手邊的工作完整收起來","洗把臉，慢慢擦乾","找出今天最想記住的畫面","拿張紙隨手塗鴉","把明天的一件小事交給明天"]
+    ];
+      const day66=()=>S.round66?1+Math.round((Date.parse(today)-Date.parse(S.round66.start))/86400000):0;
+      function healthMissions(){
+        if(nativeDaily()) return N.round66?.tasks||[];
+        const d=day66();
+        if(!ios && d>0 && d<=66){
+          const stage=Math.floor((d-1)/11), lead=[3,3,0,3,2,3][stage];
+          return [lead,7,(lead+1+(d+stage)%5)%6].map((topic,i)=>({
+            title:(d===1&&S.round66.carried?.[i])||prompts66[topic][(d-1+stage*(3+i)+i*2+(S.round66.changes?.[today]?.[i]||0))%11],
+            minutes:i===0?1+Math.floor(stage/2):1,done:S.boost?.[today]?.includes(i),swap:true
+          }));
+        }
+        const quick=["散步或伸展 5 分鐘","吃飯時放下手機","整理下一次跑步裝備","寫下一件今天做得好的事","睡前提早放下螢幕","練習放鬆肩膀","找一位朋友聊聊近況"];
+        return [0,1,2].map(i=>({title:quick[(Math.floor(Date.parse(today)/864e5)+i*2)%7],done:S.boost?.[today]?.includes(i)}));
+      }
+      let taskSaving=false;
+      async function dailyAction(index,swap=false){
+        const item=healthMissions()[index];
+        if(!S.features.boost || taskSaving || !item || (swap && (item.done || !item.swap)))return;
+        if(nativeDaily()){
+          taskSaving=true;
+          try{
+            const result=await rpc("daily66",{id:N.round66.id,day:N.round66.day,index,title:item.title,done:!!item.done,swap});
+            if(result) refresh(result);
+          }catch{toast("任務已變更，請確認最新進度。");}
+          finally{taskSaving=false}
+          return;
+        }
+        const checked=((S.boost??={})[today]??=[]);
+        if(swap){
+          if(day66()===1 && S.round66.carried)S.round66.carried[index]=null;
+          const changes=((S.round66.changes??={})[today]??={});
+          changes[index]=((changes[index]||0)+1)%11;
+        }else if(checked.includes(index))checked.splice(checked.indexOf(index),1);
+        else checked.push(index);
+        commit();
+      }
+      function dailyPanel(){
+        const d=ios?(N.round66?.day||0):day66(), active=d>=1&&d<=66;
+        const done=dailyCount(), total=dailyTotal();
+        const items=healthMissions().map((m,i)=>'<div class="dailyItem">'+
+          btn('<span class="tick">'+(m.done?"✓":"")+'</span><span>'+esc(m.title)+
+          (m.minutes?sub((m.topic?m.topic+" · ":"")+m.minutes+" 分鐘"):"")+'</span>',"task",i,"dailyCheck"+(m.done?" checked":""))+
+          (m.swap&&!m.done?btn("換題","swap66",i,"ghost"):"")+'</div>').join("");
+        const localCount=active&&!ios?dates(S.round66.start,d).filter(x=>S.boost?.[x]?.length===3).length:0;
+        const detail=active?"第 "+d+" / 66 天　·　已完成 "+(ios?N.round66.completed:localCount)+" 天":"每天完成清單即可累積經驗值";
+        return card(head(active?"66 天健康任務":"每日健康任務",tag(done===total?"今日完成":done+" / "+total))+
+          sub(detail)+bar(done/total)+items+
+          (ios?btn(active?"計時、心得與 66 天紀錄":nativeDaily()?"查看每日任務與打卡":"設定 66 天健康任務","native","boost","wide"):
+          active?btn("回顧進度與心得","review66","","wide"):
+          btn(d>66?"再開始一輪 66 天任務":"開始 66 天健康任務","begin66","","wide")+(d>66?btn("回顧上一輪","review66","","ghost"):"")));
+      }
+      function review66(){
+        const r=S.round66, n=Math.min(66,day66());
+        if(!r||n<1)return;
+        modal("66 天健康任務",sub(r.start+" 至 "+shift(r.start,65))+
+          '<div class="calendar66">'+dates(r.start,66).map((day,i)=>'<span class="'+(day===today?"current ":"")+(S.boost?.[day]?.length===3?"done":"")+'">'+(i+1)+'</span>').join("")+'</div>'+
+          sub("實心代表當天任務全部完成。")+
+          (day66()<=66?form("note66",field("note","今日心得",r.notes?.[today]||"","text","maxlength=280")):"")+
+          Object.entries(r.notes||{}).reverse().map(([d,t])=>sub(d+"　"+t)).join(""));
+      }
       function boostPage() {
         const level=xp(), earned=bonusXP(today);
-        const tasks=["散步或伸展 5 分鐘","吃飯時放下手機","整理下一次跑步裝備",
-          "寫下一件今天做得好的事","睡前提早放下螢幕","練習放鬆肩膀","找一位朋友聊聊近況"];
-        const daily=nativeDaily()?btn("查看每日任務與打卡","native","boost"):
-          [0,1,2].map(i=>btn((S.boost?.[today]?.includes(i)?"✓ ":"○ ")+
-            tasks[(Math.floor(Date.parse(today)/864e5)+i*2)%7],"task",i)).join("")+
-            (ios?btn("管理 66 天健康計畫","native","boost","ghost"):"");
         return card(row('<div class="bar">VITA　·　LV '+levelOf(level)+'</div>'+
-          "<h2>今日 +"+todayXP()+" XP</h2>"+sub("任務獎勵 +"+earned+" XP"),buddy())+
-          levelBar(level)+sub("累計 "+level+" XP　·　"+levelText(level))+btn("查看成就","go","achievements","ghost"))+
+          "<h2>今日 +"+todayXP()+" XP</h2>"+sub("含跑步任務獎勵 "+earned+" XP"),buddy())+
+          levelBar(level)+row(sub("累計 "+level+" XP · "+levelText(level)),btn("成就","go","achievements","ghost")))+
+          dailyPanel()+
           card(head("跑步任務",tag("額外 XP"))+
-            sub("先接任務，再同步跑步或補登。可分天進行，同一任務每天可領一次。")+
-            missions.map(missionRow).join('<div class="sep"></div>'))+
-          card(head("每日健康任務",tag(dailyCount()+" / "+dailyTotal()))+
-            sub("完成全部項目可獲得今日加成。")+daily);
+            sub("接取後再同步或補登跑步。可跨日累積，每項任務每天限領一次。")+
+            missions.map(missionRow).join('<div class="sep"></div>'));
       }
+
       const waterTotal = () => (ios ? N.water || 0 : S.water[today] || 0),
         boostDone = () =>
           nativeDaily() ? N.boost : dailyCount() >= dailyTotal();
@@ -4115,7 +4400,7 @@
       }
       const titles = {
         race:"賽事倒數", week:"本週訓練", load:"訓練量評估", recovery:"體力恢復",
-        ability:"跑步能力", water:"飲水", supp:"保健品", boost:"升級加成",
+        ability:"跑步能力", water:"飲水", supp:"保健品", boost:"任務",
         avg:"心率", rhr:"靜息心率", stress:"壓力", sleep:"睡眠", hrv:"HRV 評估", coach:"運動助理"
       };
       const accents = {race:"#ff7751",load:"#ff8849",recovery:"#30ccca",ability:"#ffab31",
@@ -4455,6 +4740,9 @@
             .slice(0, 10),
           w = week(dateFocus);
         return (
+          '<div class="segments">'+btn("運動月曆","recordMode","calendar",S.recordMode!=="feed"?"chosen":"")+
+            btn("運動清單","recordMode","feed",S.recordMode==="feed"?"chosen":"")+'</div>'+
+          (S.recordMode==="feed"?card(row(btn("‹","month",-1),btn(m.replace("-"," / "),"month",0,"ghost")+btn("›","month",1)))+monthActivity(m):
           card(
             head("運動月曆", btn(brand(), "go", "watch", "ghost")) +
               row(
@@ -4477,7 +4765,7 @@
               dayPreview(dateFocus),
           ) +
           card(goalStatus()+btn(monthlyGoal()?"修改月目標":"設定月目標","goal")) +
-          monthActivity(m) + chart()
+          chart())
         );
       }
       function dayView() {
@@ -4606,7 +4894,7 @@
           )
         );
       }
-      const toolName = { water: "飲水", supp: "保健品", boost: "升級加成" };
+      const toolName = { water: "飲水", supp: "保健品", boost: "任務" };
       function me() {
         return vitaPanel()+(
           card(
@@ -4643,7 +4931,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.23 (28)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
+                "VitaDay · 1.24 (29)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
               ),
           )
         );
@@ -4867,7 +5155,7 @@
         let tabs = ["home","record","train","water","boost","me"].filter(k=>S.features[k]!==false),
           active = tabs.includes(view)
             ? view
-            : view==="achievements"?"me": ["video","play"].includes(view)
+            : view==="watch"?(tabs.includes(backstack.at(-1))?backstack.at(-1):"me"):view==="achievements"?"me": ["video","play"].includes(view)
               ? "train"
               : ["day", "body"].includes(view)
                 ? "record"
@@ -4911,6 +5199,7 @@
             btn(ico(order.indexOf(k)) + names[k], "tab", k, active === k ? "on" : ""),
           )
           .join("");
+        showTiles();
       }
       function commit(to) {
         closeBox();
@@ -4942,18 +5231,35 @@
             return;
           }
           case "showSelected":return showRun(selectedRun);
+          case "streetTiles":
+            if(!S.mapStreets)return modal("顯示街道底圖？",sub("開啟後，運動清單與詳情會向 OpenStreetMap 讀取該區域的地圖。關閉或離線仍可查看本機軌跡。")+
+              btn("開啟底圖","confirmTiles","","cta")+btn("取消",dlg.open?"showSelected":"close"));
+            return act("confirmTiles");
+          case "confirmTiles":{
+            const detail=dlg.open&&selectedRun;
+            S.mapStreets=!S.mapStreets;commit();
+            if(detail) showRun(detail);
+            return;
+          }
+          case "allSports":S.recordMode="feed";feedFilter="全部";month="";return go("record");
+          case "moreEvents":feedLimit+=25;return draw();
+          case "recordMode":S.recordMode=v;feedLimit=25;return commit();
           case "streetMap":return send("streetMap",{points:routeOf(selectedRun)});
           case "autoFit":
             if(v!==S.brand) return;
             (S.autoFit??={})[v]=!fitEnabled(v);
             save();draw();
             return toast(fitEnabled(v)?"下次同步時會一併下載 FIT 路線":"已關閉自動下載");
+          case "pauseFit":
+            pauseFit=true;
+            reportFit("完成目前的同步步驟後暫停");
+            return;
           case "fillRoutes":
-            if(routeJob || busy || v!==S.brand) return toast("同步進行中");
-            if(!fitCandidates(v,true).length) return toast("近 30 天沒有待補的戶外跑步路線");
-            return modal("補齊近 30 天的路線？",
-              sub("共有 "+fitCandidates(v,true).length+" 場待補。"+(v==="COROS"?"每場會使用一次 COROS 匯出額度。":""))+
-              btn("開始下載","startRoutes",v,"cta")+btn("取消","close"));
+            if(routeJob || busy || v!==S.brand)return toast("同步進行中");
+            return modal("補齊全部歷史路線？",
+              sub("將讀取 "+v+" 可提供的全部歷史活動，依序補齊戶外跑步路線。請保持 App 開啟，建議使用 Wi-Fi。")+
+              sub("本機目前有 "+fitCandidates(v,true).length+" 場待補。"+(v==="COROS"?"每場會使用一次 COROS 匯出額度。":""))+
+              btn("開始讀取全部歷史","startRoutes",v,"cta")+btn("取消","close"));
           case "startRoutes":
             closeBox();
             if(v===S.brand && !busy) return syncRoutes(v,null,true);
@@ -4984,7 +5290,7 @@
           case "resetCards": delete S.homeOrder; delete S.hiddenCards; save(); draw(); return sortHome();
           case "span": span=+v; offset=0; draw(); return;
           case "window": offset=Math.max(0,offset+(+v)); draw(); return;
-          case "trend": metric=v; return go("record");
+          case "trend": S.recordMode="calendar";metric=v; return go("record");
           case "switchTraining": return go(v,false);
           case "tab":
             backstack = [];
@@ -5021,6 +5327,7 @@
             );
             if (S.brand === "Garmin") S.linked = false;
             else S.cdate = null;
+            delete S.garminOffset;delete S.fitBefore;
             break;
           case "file":
             return send("file", { mode: v });
@@ -5049,6 +5356,7 @@
             month = v.slice(0,7);
             return go("day");
           case "month": {
+            feedLimit=25;
             let [y, m] = (month || today.slice(0, 7)).split("-").map(Number);
             dateFocus = +v ? ymd(new Date(y, m - 1 + +v, 1)) : today;
             month = dateFocus.slice(0, 7);
@@ -5245,13 +5553,18 @@
           case "askDropQuest":
             return modal("放棄這項任務？",sub("進度將清除，跑步紀錄不受影響。")+
               btn("繼續挑戰","close")+btn("確認放棄","dropQuest",v,"danger"));
-          case "task": {
-            S.boost ??= {};
-            let a = (S.boost[today] ??= []);
-            if (a.includes(+v)) a.splice(a.indexOf(+v), 1);
-            else a.push(+v);
-            break;
-          }
+          case "task":return dailyAction(+v);
+          case "swap66":return dailyAction(+v,true);
+          case "review66":return review66();
+          case "begin66":
+            if(ios||day66()>0&&day66()<=66)return;
+            return modal("開始 66 天健康任務？",sub("每天 3 項，從今天開始。今天已完成的項目會保留進度。")+
+              btn("從今天開始","confirm66","","cta")+btn("取消","close"));
+          case "confirm66":
+            if(ios||day66()>0&&day66()<=66)return;
+            if(S.round66)(S.past66??=[]).push(S.round66);
+            const carried=healthMissions().map(x=>x.done?x.title:null);
+            S.round66={start:today,carried};return commit();
           case "unwater":
             if (S.lastDrink?.day === today) {
               S.water[today] = Math.max(0, waterTotal() - S.lastDrink.ml);
@@ -5277,6 +5590,10 @@
         if(k==="runName"){
           (S.raceNames??={})[selectedRun.ref]=b.title.trim();
           save();draw();return showRun(selectedRun);
+        }
+        if(k==="note66" && !ios && day66()>0 && day66()<=66){
+          (S.round66.notes??={})[today]=b.note.trim().slice(0,280);
+          return commit();
         }
         if (k==="monthGoal") {
           const goal=Number(b.target);
@@ -5426,6 +5743,7 @@
         if (e.target.closest(".pick")) updateCount();
       });
       document.addEventListener("change", (e) => {
+        if(e.target.id==="feedFilter"){feedFilter=e.target.value;feedLimit=25;return draw()}
         if(e.target.name==="drinkDate") return selectWater(e.target.value);
         if (e.target.name === "fromRun" && e.target.value) {
           let x = allRuns().find(([k]) => k === e.target.value)?.[1],

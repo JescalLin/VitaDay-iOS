@@ -140,6 +140,19 @@ extension Plan {
             "boostTotal":activeRound?.tasks.count ?? 0,
             "supp":!entries.isEmpty && entries.allSatisfy { $0.state == "taken" },
             "races":races.map { ["name":$0.name,"day":$0.day] }]
+        if let round = activeRound {
+            let day = round.day(on:now)
+            let tasks = round.tasks.indices.map { i -> [String:Any] in
+                let m = round.mission(day,i)
+                return ["title":m.title, "topic":m.topic, "minutes":m.minutes,
+                        "done":round.checks[day]?.contains(i) == true,
+                        "swap":round.voyage != nil && round.voyage?.pace != .hard]
+            }
+            let info: [String:Any] = ["id":round.id.uuidString, "day":day, "tasks":tasks,
+                                      "completed":round.stats(through:day).total]
+            result["round66"] = info
+        }
+        result["historyComplete"] = corosTraining.activityHistoryStart == COROSTraining.earliestActivityDay
         let defaults = UserDefaults.standard
         if let data = defaults.data(forKey:"Stride.lessons.v1"),
            let items = try? JSONSerialization.jsonObject(with:data) as? [[String:Any]] {

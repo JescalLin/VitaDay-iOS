@@ -184,6 +184,13 @@ import WidgetKit
         }
     }
 
+    // Join an existing sync if one is already running. The regular importer
+    // commits each complete date window before moving the history cursor.
+    func syncActivityHistory() async {
+        if !corosSyncing { syncCOROS() }
+        await syncTask?.value
+    }
+
     func disconnectCOROS() {
         guard !corosSyncing else { return }
         do {

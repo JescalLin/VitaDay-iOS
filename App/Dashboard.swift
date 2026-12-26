@@ -69,7 +69,7 @@ struct TodayProgress: View {
                 tile("飲水", "\(total) mL", total, water.dailyGoal, "drop.fill", .hydrationBlue)
             }
             Button { jump(.challenge) } label: {
-                tile("升級加成", active ? "\(count) / \(tasks)" : (round == nil ? "開始" : "查看"),
+                tile("任務", active ? "\(count) / \(tasks)" : (round == nil ? "開始" : "查看"),
                      count, tasks, "flag.fill", .ritualGreen)
             }
             Button { jump(.medicine) } label: {
