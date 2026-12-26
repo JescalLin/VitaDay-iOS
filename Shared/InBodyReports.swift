@@ -31,19 +31,19 @@ enum InBodyReportCatalog: MeasurementReportCatalog {
                 ("visceral-fat-area", "內臟脂肪面積 VFA", "cm²"), ("visceral-fat-level", "內臟脂肪等級", "級"),
                 ("waist-hip-ratio", "腰臀比 WHR", ""), ("waist", "腰圍", "cm"), ("obesity-degree", "肥胖度", "%")
             ]),
-            group("全身水分", [
-                ("total-body-water", "總體水分 TBW", "L"), ("intracellular-water", "細胞內水分 ICW", "L"),
-                ("extracellular-water", "細胞外水分 ECW", "L"), ("ecw-ratio", "細胞外水分比 ECW/TBW", ""),
-                ("water-ffm", "總體水分／除脂體重 TBW/FFM", "%")
+            group("全身水份", [
+                ("total-body-water", "總體水份 TBW", "L"), ("intracellular-water", "細胞內水份 ICW", "L"),
+                ("extracellular-water", "細胞外水份 ECW", "L"), ("ecw-ratio", "細胞外水份比 ECW/TBW", ""),
+                ("water-ffm", "總體水份／除脂體重 TBW/FFM", "%")
             ]),
             group("部位別除脂分析", segmentRows("lean-mass", "除脂重", "kg") +
                   segmentRows("lean-percent", "除脂重相對比例", "%")),
             group("部位別脂肪分析", segmentRows("fat-mass", "脂肪重", "kg") +
                   segmentRows("fat-percent", "脂肪重相對比例", "%")),
-            group("部位別水分分析", segmentRows("total-water", "總水分", "L") +
-                  segmentRows("intracellular-water", "細胞內水分", "L") +
-                  segmentRows("extracellular-water", "細胞外水分", "L") +
-                  segmentRows("ecw-ratio", "細胞外水分比", "")),
+            group("部位別水份分析", segmentRows("total-water", "總水份", "L") +
+                  segmentRows("intracellular-water", "細胞內水份", "L") +
+                  segmentRows("extracellular-water", "細胞外水份", "L") +
+                  segmentRows("ecw-ratio", "細胞外水份比", "")),
             group("相位角", [("phase-angle", "全身相位角（50 kHz）", "°")] +
                   segmentRows("phase-angle", "相位角（50 kHz）", "°")),
             group("InBody 評分與體重控制", [
