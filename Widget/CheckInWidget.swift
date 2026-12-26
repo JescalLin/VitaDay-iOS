@@ -22,6 +22,7 @@ struct CheckInWidgetEntry: TimelineEntry {
     var mileage: MileageSummary?
 
     init(date: Date, plan: Plan, feature: TrainingFeature?) {
+        let plan = MobileSummary.applying(to: plan)
         self.date = date
         availability = .available
         switch feature {
