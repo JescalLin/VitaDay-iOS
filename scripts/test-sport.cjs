@@ -180,7 +180,7 @@ run(`
   act("claimQuest","days3");assert.equal(bonusXP(today),100);
   act("takeQuest","run5");act("dropQuest","run5");assert.ok(!S.quests.run5);
   act("tab","me");act("toggle","boost");
-  assert.doesNotMatch($("#nav").innerHTML,/升級加成/);
+  assert.doesNotMatch($("#nav").innerHTML,/data-v="boost"/);
   assert.equal(bonusXP(today),100);
 `);
 run(`
@@ -282,7 +282,7 @@ run(`(async()=>{
     assert.equal(headers.Authorization,"Bearer test-token");
     if(url.includes("activities/search"))return {status:200,body:JSON.stringify([
       activity(701,"trail_running"),activity(702,"treadmill_running"),activity(703,"cycling"),
-      activity(704,"running",shift(today,-30)),activity(705,"track_running"),activity(706,"running"),
+      activity(704,"running",shift(today,-1600)),activity(705,"track_running"),activity(706,"running"),
       activity(707,"running",shift(today,1)),activity(708,"virtual_running"),activity(709,"indoor_running")
     ])};
     if(url.includes("download-service")){
@@ -303,7 +303,7 @@ run(`(async()=>{
   token=JSON.stringify({access_token:"test-token"});
   await syncWatch();
   assert.equal(requests,2);
-  assert.equal(seen.join(","),"701,705,706");
+  assert.equal(seen.join(","),"701,705,706,704");
   assert.equal(S.tracks["Garmin:g701"].length,2);
   assert.equal(S.tracks["Garmin:g706"].length,2);
   assert.equal(S.tracks["Garmin:g705"],undefined);
@@ -312,7 +312,7 @@ run(`(async()=>{
   act("runInfo","g701");act("clearTrack");act("close");
   assert.equal(fitCandidates("Garmin",true).length,1);
   await syncWatch();
-  assert.equal(seen.length,3);
+  assert.equal(seen.length,4);
   assert.equal(Object.keys(db().activities).length,9);
   status=401;
   await syncWatch();
@@ -328,12 +328,70 @@ run(`(async()=>{
   }}};
   boot({migrated:true,autoFit:{COROS:true}},coros);
   for(let i=0;i<20 && routeJob;i++) await Promise.resolve();
-  assert.equal(seen.slice(3).sort().join(","),"701,703");
+  assert.equal(seen.slice(4).sort().join(","),"701,703");
   assert.equal(S.tracks["COROS:701"].length,2);
   refresh(coros);
   refresh({...coros,activityImportID:"2"});
-  assert.equal(seen.length,5);
+  assert.equal(seen.length,6);
   assert.equal(routeJob,false);
+  // Historical IDs survive a paused batch, quota failure and app restart.
+  const old=shift(today,-2500);
+  const historical={...runRow,day:old};
+  db().activities["800"]=historical;
+  db().activities["801"]=historical;
+  db().activities["802"]=historical;
+  S.noTrack={"COROS:802":true};
+  assert.equal(fitCandidates("COROS",true).length,2);
+  const before=seen.length;
+  const netMock=rpc;
+  rpc=async(action,args)=>{
+    if(action==="fitLink")pauseFit=true;
+    return netMock(action,args);
+  };
+  await syncRoutes("COROS");
+  assert.equal(seen.length,before+1);
+  assert.match(S.fitStatus.COROS,/已暫停/);
+  assert.equal(fitCandidates("COROS",true).length,1);
+  S=JSON.parse(JSON.stringify(S));
+  rpc=async(action,args)=>{
+    if(action==="fitLink")throw Error("COROS quota");
+    return netMock(action,args);
+  };
+  await syncRoutes("COROS");
+  assert.match(S.fitStatus.COROS,/額度/);
+  rpc=async(action,args)=>action==="activityHistory"?{...coros,historyComplete:true}:netMock(action,args);
+  await syncRoutes("COROS",null,true);
+  assert.equal(fitCandidates("COROS",true).length,0);
+  assert.equal(seen.length,before+2);
+  assert.ok(!S.tracks["COROS:802"]);
+  let pages=0;
+  await indexGarmin({json:async url=>{
+    const start=Number(new URL("https://example.org"+url).searchParams.get("start"));
+    pages++;
+    return Array.from({length:Math.min(100,Math.max(0,1041-start))},(_,i)=>activity(9000+start+i,"running",old));
+  }});
+  assert.equal(pages,12);
+  assert.ok(S.sources.Garmin.activities.g10040);
+  let reads=0;
+  await indexCoros({history:async(first,end)=>{
+    reads++;
+    if(reads===1)return "Sport Records (51 records)\\n1. Run — "+end+"\\nLabelId: 973\\nSportType: 100";
+    if(reads===2)return "Sport Records (1 record)\\n1. Run — "+end+"\\nLabelId: 973\\nSportType: 100";
+    return "Sport Records (0 records)";
+  }});
+  assert.ok(reads>3 && db().activities["973"] && !S.fitBefore);
+  const nativeRound={id:"123",day:8,completed:2,tasks:[{done:false,title:"散步",minutes:2,swap:true}]};
+  const state={...native,boostTotal:1,boostCount:0,round66:nativeRound};
+  boot({migrated:true},state);
+  act("tab","boost");
+  assert.match(page.innerHTML,/第 8 \\/ 66 天/);
+  assert.match(page.innerHTML,/散步/);
+  rpc=async(action,args)=>{
+    assert.equal(action,"daily66");assert.equal(args.index,0);assert.equal(args.id,"123");
+    return {...state,boost:true,boostCount:1,round66:{...nativeRound,tasks:[{done:true,title:"散步"}]}};
+  };
+  await act("task","0");
+  assert.ok(boostDone());assert.equal(dailyCount(),1);assert.equal(S.boost,undefined);
   rpc=originalRPC;
 })()`).then(()=>console.log("FIT sync passed: Garmin ZIP, COROS, skips, retries, partial data and authorization"))
   .catch(e=>{console.error(e);process.exitCode=1});

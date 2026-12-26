@@ -48,6 +48,14 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
           closeBox();
           for(const width of [320,375,393,430]){
             page.style.width=width+"px";
+            go("boost");
+            check(page.querySelector(".dailyItem") && page.querySelector(".questCard"),"task panels");
+            check(page.scrollWidth<=width+1,"tasks overflow "+width);
+            go("record");
+            act("recordMode","feed");
+            check(page.querySelector(".eventRow .gpsMap"),"missing activity route thumbnail");
+            check(page.scrollWidth<=width+1,"record feed overflow "+width);
+            act("recordMode","calendar");
             go("me");
             check(page.querySelector(".vitaProfile"),"VITA profile");
             go("achievements");
