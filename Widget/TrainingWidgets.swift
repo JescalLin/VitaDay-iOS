@@ -17,7 +17,7 @@ enum TrainingFeature {
         switch self {
         case .health: return (PlanRepository.healthKind, "手錶健康", "waveform.path.ecg", .health, "今日夜間 HRV、靜息心率與恢復。")
         case .race: return (PlanRepository.raceKind, "賽事倒數", "flag.checkered", .races, "下一場比賽、日期和目標配速。")
-        case .challenge: return (PlanRepository.challengeKind, "升級加成", "sparkles", .challenge, "查看第幾天，逐項完成今日任務。")
+        case .challenge: return (PlanRepository.challengeKind, "任務", "sparkles", .challenge, "查看第幾天，逐項完成今日任務。")
         case .training: return (PlanRepository.trainingKind, "今日課表", "figure.run", .today, "查看訓練安排並打卡，優先顯示 手錶課表。")
         case .mileage: return (PlanRepository.mileageKind, "跑量進度", "chart.bar.fill", .mileage, "本週和本月跑量，以及月目標進度。")
         }
