@@ -5,6 +5,8 @@ import WidgetKit
     @Published private(set) var plan = Plan()
     @Published private(set) var ready = false
     @Published private(set) var corosConnected = COROSClient.connected
+    // Only signal completed activity imports, never a dashboard redraw or a sleep update.
+    private(set) var activityImportID = ""
     @Published private(set) var corosSyncing = false
     @Published private(set) var corosHistoryProgress: String?
     @Published private(set) var corosStatus: String?
@@ -89,6 +91,7 @@ import WidgetKit
                         }
                     }) else { return }
                 }
+                if data.activities != nil { activityImportID = UUID().uuidString }
                 let health = plan.corosHealth
                 let recent = health.updated.values.max().map { Calendar.current.isDateInToday($0) && abs($0.timeIntervalSinceNow) < 900 } ?? false
                 if !automatic || !recent || health.updated.count < COROSHealth.Source.allCases.count {

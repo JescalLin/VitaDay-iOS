@@ -15,7 +15,9 @@ struct VitaSportRoot: View {
                 bridge.store = store
                 bridge.snapshot = { [weak store = self.store] in
                     guard let store else { return [:] }
-                    return store.plan.mobileSnapshot(connected: store.corosConnected)
+                    var snapshot = store.plan.mobileSnapshot(connected: store.corosConnected)
+                    if !store.corosSyncing { snapshot["activityImportID"] = store.activityImportID }
+                    return snapshot
                 }
             }
             .onChange(of:scenePhase) { _, value in if value == .active { bridge.reload() } }

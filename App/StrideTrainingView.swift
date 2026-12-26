@@ -48,7 +48,7 @@ private final class MediaLoader: NSObject, URLSessionTaskDelegate {
                 data.append(byte)
             }
             if fit {
-                guard data.count > 12, data[8..<12].elementsEqual(".FIT".utf8) else {
+                guard data.count > 12, data[8..<12].elementsEqual(".FIT".utf8) || data.starts(with:[80,75,3,4]) else {
                     throw URLError(.cannotDecodeContentData)
                 }
                 return data.base64EncodedString()
@@ -270,7 +270,7 @@ private final class MediaLoader: NSObject, URLSessionTaskDelegate {
                 do {
                     let photo = try await MediaLoader.load(address, fit:action == "fitData")
                     script("response",[key,photo])
-                } catch { script("response",[key,"","無法取得跑鞋圖片"]) }
+                } catch { script("response",[key,"",action == "fitData" ? "無法取得 FIT" : "無法取得跑鞋圖片"]) }
             }
         case "net":
             Task {
