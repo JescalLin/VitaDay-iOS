@@ -130,7 +130,7 @@ struct HydrationView: View {
     }
 }
 
-private struct DrinkPresetsView: View {
+struct DrinkPresetsView: View {
     @EnvironmentObject private var store: Store
     @State private var editing: DrinkPreset?
     @State private var editingGoal = false

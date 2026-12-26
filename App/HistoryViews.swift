@@ -162,7 +162,7 @@ private struct WellnessDayRow: View {
                 details.append("COROS 睡眠")
             }
         }
-        if day.workout != nil {
+        if day.workout != nil || Plan.hasRun(day.activities, day:day.date) {
             details.append("運動已完成")
         }
         if !day.activities.isEmpty {
@@ -224,6 +224,8 @@ private struct WellnessDayView: View {
                     if let workout = day.workout {
                         Label("\(workout.title) · 已完成", systemImage: "checkmark.circle.fill")
                         LabeledContent("打卡時間", value: "\(Plan.displayDate(workout.completedAt)) \(workout.completedAt.formatted(date: .omitted, time: .shortened))")
+                    } else if Plan.hasRun(day.activities, day:day.date) {
+                        Label("已完成 · COROS 自動打卡", systemImage:"checkmark.circle.fill")
                     } else if let plan = day.medication {
                         LabeledContent("安排", value: plan.workout)
                     }

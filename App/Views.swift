@@ -156,7 +156,7 @@ private struct TodayWorkoutWeek: View {
                             Image(systemName: (arrangement.sports.first ?? .other).symbol)
                                 .font(.caption)
                         }
-                        Circle().fill(plan.workoutCheckIns[Plan.key(day)] != nil ? accent : Color.clear)
+                        Circle().fill(plan.didCompleteWorkout(on:day) ? accent : Color.clear)
                             .frame(width: 5, height: 5)
                     }
                     .padding(.horizontal, 2)
@@ -169,7 +169,7 @@ private struct TodayWorkoutWeek: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("星期\(weekday)，\(arrangement.title)")
-                .accessibilityValue(plan.workoutCheckIns[Plan.key(day)] != nil ? "已打卡" : "")
+                .accessibilityValue(plan.didCompleteWorkout(on:day) ? "已打卡" : "")
                 .accessibilityHint("查看完整課表")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
@@ -589,6 +589,11 @@ private struct VitaDayVersionView: View {
         List {
             Section {
                 LabeledContent("VitaDay", value: Self.displayVersion)
+            }
+            Section("第 21 版 · 2026 年 12 月 26 日") {
+                Label("手錶同步跑步後會自動打卡，包含過去的跑步紀錄。", systemImage:"checkmark.circle")
+                Label("長按首頁卡片可拖曳排序，點編輯可隱藏或恢復。", systemImage:"hand.draw")
+                Label("飲水改為直接切換分頁。修正日期欄寬度，加入刪除跑鞋功能。", systemImage:"drop.fill")
             }
             Section("第 20 版 · 2026 年 12 月 26 日") {
                 Label("首頁可排序，展開顯示賽事倒數、今日進度與訓練負荷。", systemImage: "rectangle.grid.1x2")

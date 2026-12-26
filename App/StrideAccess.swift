@@ -1,6 +1,19 @@
 import Foundation
 import Security
 
+extension Hydration {
+    func mobileDay(_ date: Date) -> [String:Any] {
+        let options = presets.map { preset -> [String:Any] in
+            ["id":preset.id.uuidString, "name":preset.name, "ml":preset.milliliters]
+        }
+        let rows = entries(on:date).reversed().map { entry -> [String:Any] in
+            ["id":entry.id.uuidString, "name":entry.name, "ml":entry.milliliters,
+             "time":entry.time.formatted(date:.omitted,time:.shortened)]
+        }
+        return ["day":Plan.key(date), "total":total(on:date), "goal":dailyGoal, "presets":options, "entries":rows]
+    }
+}
+
 enum MobileVault {
     static func key(_ name: String, update: String?) throws -> String {
         guard name == "garmin" else { throw URLError(.unsupportedURL) }
@@ -102,7 +115,7 @@ extension Plan {
         let bonus = challenges.last.map { r in r.complete(r.day(on:now)) } ?? false
         let watch: [String:Any] = ["daily":daily,"activities":acts,"plan":plans,"evo":evo]
         var result: [String:Any] = ["coros":watch, "connected":connected, "weekly":workouts,
-            "water":hydration.total(on:now), "waterGoal":hydration.dailyGoal, "boost":bonus,
+            "hydration":hydration.mobileDay(now), "water":hydration.total(on:now), "waterGoal":hydration.dailyGoal, "boost":bonus,
             "taken":entries.filter { $0.state == "taken" }.count, "scheduled":entries.count,
             "boostCount":challenges.last.map { $0.checks[$0.day(on: now)]?.count ?? 0 } ?? 0,
             "boostTotal":challenges.last?.tasks.count ?? 0,

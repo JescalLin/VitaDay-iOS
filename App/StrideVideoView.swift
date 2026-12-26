@@ -11,6 +11,7 @@ struct VitaSportRoot: View {
             .background(Color.black.ignoresSafeArea())
             .preferredColorScheme(.dark)
             .onAppear {
+                bridge.store = store
                 bridge.snapshot = { [weak store = self.store] in
                     guard let store else { return [:] }
                     return store.plan.mobileSnapshot(connected: store.corosConnected)
@@ -34,7 +35,16 @@ struct VitaSportRoot: View {
     @ViewBuilder private var contents: some View {
         switch bridge.panel {
         case "coros": COROSTrainingView()
-        case "water": HydrationView()
+        case "presets": DrinkPresetsView()
+        case "drinkReminder": ReminderSettingsView(center: store.reminders)
+        case "drinkSync":
+            Form {
+#if VITADAY_HEALTHKIT
+                HealthWaterSection(sync: store.healthWater)
+#else
+                Section { HealthWaterShortcutLink() }
+#endif
+            }.navigationTitle("水份同步")
         case "boost": ChallengeView()
         case "supp": TodayView()
         case "race": RaceListView()

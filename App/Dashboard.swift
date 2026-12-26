@@ -18,7 +18,9 @@ struct TodayHero: View {
             if let check, check.title != session.title {
                 Text("已打卡 · \(check.title)").font(.caption)
             }
-            if session.canCheckIn || check != nil {
+            if store.plan.hasSyncedRun(on:date) {
+                Label("已完成 · COROS 自動打卡", systemImage:"checkmark.circle.fill")
+            } else if session.canCheckIn || check != nil {
                 Button {
                     store.update { $0.setWorkoutCompleted(check == nil, on: date) }
                 } label: {
