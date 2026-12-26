@@ -1,6 +1,6 @@
 workflows:
   vitaday-ipa:
-    name: VitaDay v18 - Star Voyage 66 (sideload)
+    name: VitaDay v19 - STRIDE (sideload)
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
@@ -18,6 +18,11 @@ workflows:
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
       - name: Run source and model checks
         script: bash scripts/check.sh
+      - name: Check STRIDE paces and YouTube links
+        script: |
+          set -e
+          swiftc App/StrideMetrics.swift StrideTests.swift -o "$TMPDIR/stride-tests"
+          "$TMPDIR/stride-tests"
       - name: Build device IPA
         script: bash scripts/build.sh
     artifacts:
