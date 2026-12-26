@@ -10,7 +10,7 @@ const context=vm.createContext({
   document:{addEventListener:noop,activeElement:{matches:()=>false},querySelector:s=>nodes[s]??={
     innerHTML:"",addEventListener:noop,close(){this.open=false},showModal(){this.open=true}
   }},
-  window:{scrollTo:noop},webkit:{messageHandlers:{vita:{postMessage:s=>messages.push(JSON.parse(s))}}},
+  window:{scrollTo:noop,addEventListener:noop},webkit:{messageHandlers:{vita:{postMessage:s=>messages.push(JSON.parse(s))}}},
   FormData:class {constructor(f){return new Map(Object.entries(f.data))}}
 });
 context.window.webkit=context.webkit;
@@ -44,7 +44,7 @@ run(`
   assert.equal(lessons(today).length,1);
   changeSlot(S.lessons[0],today,"");
   assert.equal(S.lessons[0].dates.length,1);
-  act("sortHome");act("earlier","week");act("close");
+  act("sortHome");storeOrder(["week","race"]);act("close");
   assert.equal(S.homeOrder[0],"week");
   fromFile("shoes",JSON.stringify(shoesFile));act("acceptShoes");
   previewShoes(shoesFile);assert.equal(importQueue.length,0);
@@ -66,7 +66,58 @@ run(`
   }
   assert.match(home(),/維持效果/);
   for(const n of [30,90,180,365]) {act("span",String(n));assert.ok(!loadView().includes("NaN"));}
+  // Historical and newly synced activities count once. A plan alone never checks in.
+  const past=shift(today,-12);
+  act("day",past);
+  db().plan.a={day:past,km:5,name:"run"};
+  db().activities.ride={run:false,km:5,day:past};
+  assert.match(dayView(),/標記已完成/);
+  assert.equal(checkedWorkout(past),false);
+  db().activities.empty={run:true,km:0,sec:0,day:past};
+  assert.equal(syncedRun(past),false);
+  db().activities.a={run:true,km:3,sec:1100,day:past};
+  native.coros=db();
+  refresh(native);
+  assert.match(page.innerHTML,/已完成 · COROS 自動打卡/);
+  assert.doesNotMatch(dayView(),/標記已完成/);
+  db().activities.b={run:true,sec:500,day:today};
+  db().activities.c={run:true,km:5,day:otherDay};
+  assert.equal(checkedWorkout(today),true);
+  assert.equal(checkedWorkout(otherDay),false);
+  assert.equal(S.workDone?.[past],undefined);
+  assert.match(home(),/checked/);
+  assert.doesNotMatch(train(),/不適/);
+  S.assign.a=key; S.assign["COROS:a"]=key; S.assign.b="other";
+  act("deleteShoe",key);assert.ok(S.shoe[key]);act("confirmShoe",key);
+  assert.ok(!S.shoe[key]&&!Object.values(S.assign).includes(key));
+  assert.equal(S.assign.b,"other");assert.equal(dayRuns(past),3);
+  assert.ok(S.manual.old && db().activities.a);
+  act("tab","home");
+  act("hideCard","water");
+  assert.doesNotMatch(home(),/data-home="water"|運動與裝備/);
+  assert.ok(S.features.water);
+  boot(JSON.parse(JSON.stringify(S)),native);
+  assert.ok(isHidden("water"));
+  toggleCard("water");assert.match(home(),/data-home="water"/);
+  act("resetCards");act("close");assert.equal(orderKeys()[0],"race");
+  native.hydration={day:today,total:850,goal:2000,presets:[{id:"p",ml:250,name:"cup"}],entries:[]};
   act("tab","water");
+  assert.match(page.innerHTML,/快速打卡/);
+  assert.ok(!dlg.open);
+  act("logDrink","p");
 `);
-assert.equal(messages.at(-1).name,"water");
+assert.equal(messages.at(-1).action,"drink");
+assert.equal(messages.at(-1).op,"add");
+run(`
+  receiveWater({...native.hydration,total:1100,entries:[{id:"e",name:"cup",time:"10:00",ml:250}]});
+  assert.equal(waterTotal(),1100);assert.match(page.innerHTML,/10:00/);
+  selectWater(past);receiveWater({...native.hydration,day:past,total:600});
+  assert.equal(waterTotal(),1100);assert.match(page.innerHTML,/600/);
+  assert.doesNotMatch(page.innerHTML,/快速打卡/);
+  act("tab","train");act("tool","water");
+  assert.equal(view,"water");assert.equal(drinkDate,"");
+  act("askDrink","e");act("deleteDrink","e");
+`);
+assert.equal(messages.at(-1).op,"remove");
+assert.ok(!messages.some(m=>m.action==="native" && m.name==="water"));
 console.log("VitaDay Sport tests passed");
