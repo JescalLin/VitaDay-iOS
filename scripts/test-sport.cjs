@@ -233,3 +233,107 @@ run(`
 `);
 
 console.log("VitaDay Sport tests passed");
+// Synthetic FIT and ZIP samples. Drive the actual watch bridge without credentials or network.
+Object.assign(context,{Blob,DecompressionStream,atob,TextDecoder});
+const {execFileSync}=require("node:child_process");
+const archives=execFileSync("python3",["-c",`
+from io import BytesIO
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
+from base64 import b64encode
+import struct
+data=bytearray(46)
+data[0]=14
+struct.pack_into("<I4s",data,4,30,b".FIT")
+data[14:26]=bytes([64,0,0,20,0,2,0,4,133,1,4,133])
+struct.pack_into("<BiiBii",data,26,0,170000000,970000000,0,170050000,970090000)
+print(b64encode(data).decode())
+for method in [ZIP_STORED,ZIP_DEFLATED]:
+ b=BytesIO()
+ with ZipFile(b,"w",compression=method) as z:
+  z.writestr("note.txt","test")
+  z.writestr("files/701_ACTIVITY.FIT",data)
+ print(b64encode(b.getvalue()).decode())
+`]).toString().trim().split("\n");
+context.archives=archives;
+const damaged=Buffer.from(archives[2],"base64");
+damaged[damaged.lastIndexOf(Buffer.from("PK\x01\x02"))+16]^=1;
+context.damaged=damaged.toString("base64");
+run(`(async()=>{
+  for(const sample of archives) assert.equal(fitPoints(await activityFile(sample)).length,2);
+  await assert.rejects(activityFile(damaged));
+  await assert.rejects(activityFile(archives[1].slice(0,70)));
+  const originalRPC=rpc, seen=[];
+  let status=200, token="test-token", requests=0;
+  const activity=(activityId,typeKey,day=today)=>({activityId,activityType:{typeKey},
+    startTimeLocal:day+" 12:10:00",distance:5000,duration:1500,activityName:"Test run"});
+  rpc=async(action,args)=>{
+    if(action==="secret")return "test-key";
+    if(action==="fitLink"){seen.push(args.label);return "FIT https://example.test/run.fit"}
+    if(action==="fitData")return archives[0];
+    assert.equal(action,"net");
+    const {url,headers,method}=args;
+    assert.equal(headers.Accept,"*/*");
+    assert.equal(new URL(url).origin,base);
+    if(method==="POST"){
+      requests++;
+      assert.equal(headers.Authorization,"ApiKey test-key");
+      return {status,body:token};
+    }
+    assert.equal(headers.Authorization,"Bearer test-token");
+    if(url.includes("activities/search"))return {status:200,body:JSON.stringify([
+      activity(701,"trail_running"),activity(702,"treadmill_running"),activity(703,"cycling"),
+      activity(704,"running",shift(today,-30)),activity(705,"track_running"),activity(706,"running"),
+      activity(707,"running",shift(today,1)),activity(708,"virtual_running"),activity(709,"indoor_running")
+    ])};
+    if(url.includes("download-service")){
+      const id=url.split("/").at(-1);
+      seen.push(id);
+      return {status:200,body:id==="705"?damaged:archives[2]};
+    }
+    if(url.includes("sleep-service"))return {status:200,body:JSON.stringify([{calendarDate:today,sleepTimeSeconds:25200}])};
+    if(url.includes("hrv-service"))return {status:200,body:JSON.stringify({hrvSummaries:[{calendarDate:today,lastNightAvg:65}]})};
+    return {status:204,body:""};
+  };
+  boot({migrated:true,brand:"Garmin"},native);
+  await syncWatch();
+  assert.equal(S.linked,true);assert.equal(seen.length,0);
+  assert.equal(db().daily[today].sleep,420);assert.equal(db().daily[today].hrv,65);
+  assert.equal(syncedRun(today),true);
+  act("autoFit","Garmin");
+  token=JSON.stringify({access_token:"test-token"});
+  await syncWatch();
+  assert.equal(requests,2);
+  assert.equal(seen.join(","),"701,705,706");
+  assert.equal(S.tracks["Garmin:g701"].length,2);
+  assert.equal(S.tracks["Garmin:g706"].length,2);
+  assert.equal(S.tracks["Garmin:g705"],undefined);
+  assert.match(S.fitStatus.Garmin,/1 場未取得/);
+  assert.ok(!JSON.stringify(S).includes("test-token"));
+  act("runInfo","g701");act("clearTrack");act("close");
+  assert.equal(fitCandidates("Garmin",true).length,1);
+  await syncWatch();
+  assert.equal(seen.length,3);
+  assert.equal(Object.keys(db().activities).length,9);
+  status=401;
+  await syncWatch();
+  assert.equal(S.tracks["Garmin:g706"].length,2);
+  assert.equal(busy,"");
+  assert.equal(routeJob,false);
+  await assert.rejects(garminSession("test-key"),/授權/);
+  status=429;
+  await assert.rejects(garminSession("test-key"),/稍後/);
+  const runRow={run:true,day:today,sport:100,km:5,sec:1800};
+  const coros={...native,connected:true,activityImportID:"1",coros:{...empty(),activities:{
+    "cactivity-701":runRow,"cactivity-702":{...runRow,sport:101},"703":{...runRow,sport:102}
+  }}};
+  boot({migrated:true,autoFit:{COROS:true}},coros);
+  for(let i=0;i<20 && routeJob;i++) await Promise.resolve();
+  assert.equal(seen.slice(3).sort().join(","),"701,703");
+  assert.equal(S.tracks["COROS:701"].length,2);
+  refresh(coros);
+  refresh({...coros,activityImportID:"2"});
+  assert.equal(seen.length,5);
+  assert.equal(routeJob,false);
+  rpc=originalRPC;
+})()`).then(()=>console.log("FIT sync passed: Garmin ZIP, COROS, skips, retries, partial data and authorization"))
+  .catch(e=>{console.error(e);process.exitCode=1});

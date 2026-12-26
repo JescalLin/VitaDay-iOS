@@ -57,6 +57,14 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
               if(subpage==="best") check(page.querySelector(".trackMap.mini"),"best route missing");
             }
           }
+          for(const source of ["Garmin","COROS"]){
+            setBrand(source);
+            go("watch");
+            check(page.querySelector('[data-k="autoFit"]'),"missing FIT control");
+            act("autoFit",source);
+            check(fitEnabled(source),"FIT preference missing");
+            check(page.scrollWidth<=430+1,source+" watch overflow");
+          }
           return "PASS";
         })()
         """
@@ -65,8 +73,17 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
                 print("Layout failure", error as Any)
                 exit(1)
             }
-            print("WebKit passed: dates at 320/375/393/430, reorder, visibility, achievements and GPS")
-            exit(0)
+            // Synthetic, deflated activity file, including its ZIP central directory.
+            let sample = "UEsDBBQAAAAIAISuml11c66ELwAAAC4AAAAQAAAANzAxX0FDVElWSVRZLmZpdONjYGCQA2I9N88QBgYHBgYRBiYGllZGllaGhn+KXA1sFy0ZLhxU4hJIu2TJwAAAUEsBAhQDFAAAAAgAhK6aXXVzroQvAAAALgAAABAAAAAAAAAAAAAAAIABAAAAADcwMV9BQ1RJVklUWS5maXRQSwUGAAAAAAEAAQA+AAAAXQAAAAAA"
+            webView.callAsyncJavaScript("return fitPoints(await activityFile(sample)).length;",
+                arguments: ["sample":sample], in:nil, in:.page) { result in
+                guard case .success(let count) = result, (count as? Int) == 2 else {
+                    print("WebKit Garmin ZIP failure",result)
+                    exit(1)
+                }
+                print("WebKit passed: dates at 320/375/393/430, reorder, visibility, achievements, GPS and Garmin ZIP")
+                exit(0)
+            }
         }
     }
 }
