@@ -183,4 +183,53 @@ run(`
   assert.doesNotMatch($("#nav").innerHTML,/升級加成/);
   assert.equal(bonusXP(today),100);
 `);
+run(`
+  assert.equal(levelOf(0),1);assert.equal(levelOf(499),1);assert.equal(levelOf(500),2);
+  assert.equal(levelOf(124500),250);assert.equal(levelOf(800000),250);
+  assert.match(levelText(124500),/最高等級/);
+  assert.equal(new Set(tiers.map(([lv])=>outfit(lv))).size,12);
+  assert.equal(questHistory().filter(q=>q.status==="claimed").length,3);
+  assert.equal(questHistory().filter(q=>q.status==="dropped").length,1);
+  S.questAwards["2020-01-01"]={run5:60};
+  assert.equal(questHistory().filter(q=>q.status==="claimed").length,4);
+  assert.match(me(),/我的成就/);
+  S.xp["2020-01-01"]=200000;
+  assert.match(home(),/LV 250/);assert.match(boostPage(),/最高等級/);
+  S.brand="COROS";S.manual={};S.tests=[{km:42.195,day:"2025-01-01",sec:16000}];
+  const original={run:true,day:"2026-01-01",km:21.3,sec:7500,kind:"city run",sport:100};
+  db().activities={"cactivity-999999999999999999":original,short:{...original,km:4.99,sec:1000},
+    five:{...original,km:5.01,sec:1450},bike:{...original,km:10,run:false,sec:350},
+    long:{...original,km:11,sec:1900},future:{...original,day:"2099-10-01",km:10,sec:5}};
+  const r1=recordsForRuns();
+  assert.equal(r1[0].time,1450);assert.equal(r1[1],null);assert.equal(r1[2].time,7500);
+  assert.equal(r1[3].time,16000);
+  S.corosPR=parsePR(["5 km: 22:15 (2026-01-01, activity 999999999999999999)",
+    "10 km: 47:42 (2026-01-01, activity 999999999999999999)",
+    "Half marathon: 2:02:12 (2026-01-01, activity 999999999999999999)",
+    "Marathon: 4:14:52 (2025-01-01, activity 11111)"].join("\\n"));
+  const r2=recordsForRuns();
+  assert.equal(r2[0].time,1335);assert.equal(r2[0].kind,"city run");
+  assert.equal(r2[1].time,2862);assert.equal(r2[2].time,7332);assert.equal(r2[3].time,15292);
+  act("go","achievements");
+  act("bestRun",0);assert.match(dlg.innerHTML,/city run/);
+  assert.match(dlg.innerHTML,/FIT/);act("close");
+  for(const subpage of ["medals","quests","best"]){
+    act("trophyTab",subpage);
+    assert.doesNotMatch(page.innerHTML,/NaN|undefined|Infinity/);
+  }
+  assert.equal(thinTrack([[0,0],[100,200]]),null);
+  const line=thinTrack(Array.from({length:1200},(_,i)=>[1+i/10000,2]));
+  assert.equal(line.length,500);
+  assert.equal(line.at(-1)[0],1.1199);
+  assert.match(trackSVG(line),/polyline/);
+  assert.throws(()=>saveTrack({...r2[0],sport:101},line));
+  const fit=new Uint8Array(46), bytes=new DataView(fit.buffer);
+  fit[0]=14;bytes.setUint32(4,30,true);fit.set([46,70,73,84],8);
+  fit.set([64,0,0,20,0,2,0,4,133,1,4,133],14);
+  bytes.setInt32(27,268435456,true);bytes.setInt32(31,1073741824,true);
+  bytes.setInt32(36,268435457,true);bytes.setInt32(40,-1073741824,true);
+  assert.equal(fitPoints(fit)[0][0],22.5);assert.equal(fitPoints(fit)[1][1],-90);
+  assert.throws(()=>fitPoints(fit.slice(0,38)));
+`);
+
 console.log("VitaDay Sport tests passed");
