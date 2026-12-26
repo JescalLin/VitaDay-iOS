@@ -11,7 +11,7 @@ import org.json.*;
 final class HealthReader {
  private final MainActivity app;
  private final HealthConnectManager manager;
- private final TimeRangeFilter range=TimeRangeFilter.between(Instant.now().minus(Duration.ofDays(29)),Instant.now());
+ private final TimeRangeFilter range=new TimeInstantRangeFilter.Builder().setStartTime(LocalDate.now().minusDays(29).atStartOfDay(ZoneId.systemDefault()).toInstant()).setEndTime(Instant.now()).build();
  HealthReader(MainActivity a){app=a;manager=a.getSystemService(HealthConnectManager.class);}
  void sync(){
   if(manager==null){app.toast("請先啟用 Health Connect");return;}
