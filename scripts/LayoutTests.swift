@@ -20,6 +20,10 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
           for(const width of [320,375,393,430]) {
             page.style.width=width+"px";
             dlg.style.width=Math.floor(width*.9)+"px";
+            go("cadence");
+            check(page.querySelector("#beatRate") && page.scrollWidth<=page.clientWidth+1,"cadence overflow "+width);
+            go("boost");
+            check(page.querySelector(".forty") && page.scrollWidth<=page.clientWidth+1,"milestone overflow "+width);
             go("coach");
             check(page.querySelector("#coachText") && page.scrollWidth<=page.clientWidth+1,"coach overflow "+width);
             act("coachMode","personal");

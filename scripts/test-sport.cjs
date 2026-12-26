@@ -232,6 +232,84 @@ run(`
   assert.throws(()=>fitPoints(fit.slice(0,38)));
 `);
 
+// Permanent mileage, inventory, once-only claims and native audio buffers.
+run(`{
+  boot({migrated:true},{});
+  today="2026-12-31";
+  S.features={water:false,boost:true,supp:false};
+  S.sources.COROS.activities={
+    old:{day:"2026-12-10",km:39.999,run:true},
+    bike:{day:today,km:100,run:false},
+    future:{day:"2027-01-02",km:100,run:true}
+  };
+  S.sources.Garmin.activities={other:{day:"2026-12-10",km:39.99,run:true}};
+  assert.equal(fortyProgress().ready,0);
+  act("fortyClaim");assert.equal(S.forty,undefined);
+  S.manual.step={day:today,km:0.001,run:true};
+  const rand=Math.random;
+  Math.random=()=>0.25;
+  const initial=xp();
+  assert.equal(fortyProgress().ready,1);
+  act("fortyClaim");act("fortyClaim");
+  assert.equal(xp(),initial+100);
+  assert.equal(S.forty.double,1);
+  assert.equal(fortyProgress().next,40000);
+  act("fortyAsk","double");act("fortyUse","double");
+  assert.equal(todayXP(),(initial+100)*2);
+  assert.match(missionHistoryView(questHistory()),/已領取 .200 XP/);
+  assert.match(fortyPanel(),/每輪 .200 XP/);
+  S.questAwards={[today]:{run5:60}};
+  assert.equal(todayXP(),(initial+160)*2);
+  S=JSON.parse(JSON.stringify(S));
+  const previous=xp();
+  today="2027-01-01";
+  assert.equal(todayXP(),0);
+  assert.match(missionHistoryView(questHistory()),/已領取 .200 XP/);
+  assert.match(fortyPanel(),/每輪 .100 XP/);
+  S.sources.Garmin.activities.another={day:today,km:82.35,run:true};
+  Math.random=()=>0.8;
+  act("fortyClaim");act("close");
+  Math.random=rand;
+  assert.equal(fortyProgress().partial,2350);
+  assert.equal(fortyProgress().next,37650);
+  assert.equal(S.forty.token,2);
+  act("fortyAsk","token");act("fortyUse","token");act("fortyUse","token");
+  assert.equal(S.forty.token,1);
+  assert.equal(xp(),previous+280);
+  S.forty.double=2;
+  act("fortyAsk","double");act("fortyUse","double");act("fortyAsk","double");act("fortyUse","double");
+  assert.equal(S.forty.double,1);
+  assert.equal(todayXP(),480);
+  act("toggle","boost");act("toggle","boost");
+  assert.equal(S.forty.claimed,3);
+  const record=S.sources.Garmin.activities.another;
+  delete S.sources.Garmin.activities.another;
+  act("fortyClaim");
+  S.sources.Garmin.activities.another=record;
+  act("fortyClaim");assert.equal(S.forty.claimed,3);
+  assert.match(missionHistoryView(questHistory()),/40 公里/);
+  assert.equal(beatPrefs().spm,180);
+  for (const rate of [60,137,170,180,191,240]) {
+    const wave=cadenceWave(rate,100,true);
+    const pcm=new Int16Array(wave.buffer,44);
+    assert.equal(pcm.length,Math.round(24000*240/rate));
+    assert.equal(new DataView(wave.buffer).getUint32(40,true),pcm.length*2);
+    let clicks=0,last=-1000;
+    for(let i=0;i<pcm.length;i++) if(Math.abs(pcm[i])>400){
+      if(i-last>1000)clicks++;
+      last=i;
+    }
+    assert.equal(clicks,4);
+    if(rate===180)assert.equal(pcm.length,32000);
+  }
+  changeBeat("spm",59);assert.equal(S.cadence.spm,60);
+  changeBeat("spm",241);assert.equal(S.cadence.spm,240);
+  act("beatPreset","180");act("beatAccent");assert.ok(S.cadence.accent);
+  assert.equal(S.cadence.spm,180);
+  assert.match(beatControls(),/開始節拍/);
+  cadenceState(180);assert.match(beatControls(),/停止節拍/);cadenceState(0);
+}`);
+console.log("40 km, XP items and PCM timing passed");
 console.log("VitaDay Sport tests passed");
 // Synthetic FIT and ZIP samples. Drive the actual watch bridge without credentials or network.
 Object.assign(context,{Blob,DecompressionStream,atob,TextDecoder});
