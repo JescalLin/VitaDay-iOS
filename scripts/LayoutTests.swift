@@ -20,6 +20,11 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
           for(const width of [320,375,393,430]) {
             page.style.width=width+"px";
             dlg.style.width=Math.floor(width*.9)+"px";
+            go("coach");
+            check(page.querySelector("#coachText") && page.scrollWidth<=page.clientWidth+1,"coach overflow "+width);
+            act("coachMode","personal");
+            check(page.querySelector("[data-k=coachPreview]") && page.scrollWidth<=page.clientWidth+1,"coach data overflow "+width);
+            act("coachMode","plain");
             go("power"); datesFit(page,1);
             go("plan"); datesFit(page,1);
             go("gear"); editShoe(""); datesFit(dlg,3);

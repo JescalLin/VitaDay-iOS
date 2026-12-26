@@ -392,6 +392,33 @@ run(`(async()=>{
   };
   await act("task","0");
   assert.ok(boostDone());assert.equal(dailyCount(),1);assert.equal(S.boost,undefined);
+  boot({migrated:true},{connected:true});
+  db().activities["cactivity-901"]={kind:"DO_NOT_SHARE",day:today,km:6.5,sec:2400,run:true};
+  S.tests=[{km:10,sec:2700,day:today}];
+  S.tracks={private:[[22,123],[23,124]]};
+  rpc=async action=>{
+    assert.equal(action,"coachWeek");
+    return {acts:"1. Run — "+today+"\\nLabelId: 901\\nSportType: 100\\nDistance: 6.5 km\\nDuration: 40:00",
+      sleep:today+"\\nMain Sleep (asleep): 5h 30m",rec:"Recovery: 44%"};
+  };
+  await refreshCoach();
+  const data=coachData();
+  assert.equal(data.daily.at(-1).sleepMin,330);
+  assert.equal(data.daily.at(-1).recovery,44);
+  assert.equal(data.runKm.today,6.5);
+  assert.ok(data.fitness.pace.E);
+  const full=coachRequest("訓練",data), general=coachRequest("訓練",null);
+  assert.equal(full.store,false);
+  assert.ok(!JSON.stringify(full).match(/DO_NOT_SHARE|private|cactivity-/));
+  assert.ok(!general.instructions.includes("runKm"));
+  assert.throws(()=>coachAnswer({status:401}),/金鑰/);
+  assert.throws(()=>coachAnswer({status:429}),/額度/);
+  assert.equal(coachAnswer({status:200,body:JSON.stringify({status:"completed",
+    output:[{role:"assistant",type:"message",content:[{type:"output_text",text:"完成"}]}]})}),"完成");
+  coach.history.push({q:"私密",answer:"內容",via:"OpenAI"});
+  resetCoach();
+  assert.equal(coach.live,null);
+  assert.equal(coach.history.length,0);
   rpc=originalRPC;
 })()`).then(()=>console.log("FIT sync passed: Garmin ZIP, COROS, skips, retries, partial data and authorization"))
   .catch(e=>{console.error(e);process.exitCode=1});
