@@ -1,0 +1,3487 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <title>VitaDay</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      body {
+        margin: 0;
+        background: #0b181a;
+        color: #f1f7f5;
+        font:
+          16px/1.5 -apple-system,
+          BlinkMacSystemFont,
+          "Noto Sans TC",
+          sans-serif;
+        --m: #83f6c8;
+        --o: #ffac72;
+        --s: #9eb6b5;
+        --b: #2b4143;
+        overflow-wrap: anywhere;
+        font-variant-numeric: tabular-nums;
+      }
+      main,
+      nav {
+        max-width: 680px;
+        margin: auto;
+      }
+      main {
+        padding: 16px 15px 118px;
+      }
+      header,
+      .row,
+      nav,
+      summary {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 9px;
+      }
+      header {
+        padding: 6px 3px 16px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 27px;
+        letter-spacing: -0.6px;
+      }
+      h2 {
+        font-size: 19px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      small,
+      .sub,
+      label {
+        font-size: 13px;
+        color: var(--s);
+      }
+      small {
+        display: block;
+      }
+      b {
+        font-weight: 700;
+      }
+      strong {
+        font-size: 27px;
+        letter-spacing: -0.8px;
+      }
+      .mint {
+        color: var(--m);
+      }
+      .hot {
+        color: var(--o);
+      }
+      button,
+      input,
+      select,
+      textarea {
+        font: inherit;
+        min-width: 0;
+        min-height: 44px;
+        color: inherit;
+        border: 0;
+        border-radius: 14px;
+        padding: 10px 13px;
+        background: #24393d;
+        max-width: 100%;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      button:active {
+        transform: scale(0.97);
+      }
+      button:disabled {
+        opacity: 0.4;
+      }
+      input,
+      select,
+      textarea {
+        background: #0d2024;
+        width: 100%;
+        font-size: 16px;
+        margin: 5px 0 9px;
+        border: 1px solid #335054;
+      }
+      label {
+        display: block;
+      }
+      .cta {
+        background: var(--m);
+        color: #0d2925;
+      }
+      .ghost {
+        background: transparent;
+        color: var(--m);
+        padding: 6px;
+      }
+      .wide {
+        width: 100%;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .wrap {
+        flex-wrap: wrap;
+      }
+      .stack,
+      form {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      section,
+      .card {
+        padding: 16px;
+        background: #16292c;
+        border-radius: 23px;
+        border: 1px solid #253b3d;
+      }
+      .hero {
+        background:
+          radial-gradient(at top right, #23594b, transparent 68%),
+          linear-gradient(115deg, #193a37, #102926);
+        border-color: #355b51;
+      }
+      .hero strong {
+        font-size: 34px;
+      }
+      .hero h2 {
+        font-size: 24px;
+      }
+      .hero p {
+        font-size: 15px;
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border-radius: 20px;
+        background: #85f6cb19;
+        color: var(--m);
+        font-size: 12px;
+        font-weight: bold;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .tile {
+        text-align: left;
+        padding: 13px;
+        background: #16292c;
+        border: 1px solid #253b3d;
+        border-radius: 19px;
+      }
+      .tile small {
+        font-weight: 500;
+      }
+      .sep {
+        padding: 12px 0;
+        border-bottom: 1px solid var(--b);
+      }
+      .sep:last-child {
+        border: 0;
+        padding-bottom: 0;
+      }
+      .line {
+        height: 5px;
+        background: #ffffff14;
+        border-radius: 9px;
+        overflow: hidden;
+        margin: 7px 0;
+      }
+      .line i {
+        height: 100%;
+        display: block;
+        background: var(--m);
+        border-radius: 9px;
+      }
+      .week {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+        text-align: center;
+      }
+      .week button {
+        background: #0d1f22;
+        font-size: 15px;
+        min-height: 53px;
+        padding: 5px 0;
+        border-radius: 11px;
+      }
+      .week small {
+        font-size: 10px;
+        font-weight: 500;
+      }
+      .week button.cur {
+        background: #a3ffdb;
+        color: #09302b;
+      }
+      .week button.cur small {
+        color: inherit;
+      }
+      .week button.has {
+        border-bottom: 3px solid var(--o);
+      }
+      .week .vid {
+        font-size: 10px;
+        color: #f6ac69;
+      }
+      .week .cur .vid {
+        color: #105e45;
+      }
+      nav {
+        position: fixed;
+        bottom: 10px;
+        left: 9px;
+        right: 9px;
+        border-radius: 29px;
+        background: #203336f7;
+        box-shadow: 0 3px 28px #0008;
+        padding: 6px;
+        z-index: 4;
+        border: 1px solid #375055;
+        bottom: max(9px, env(safe-area-inset-bottom));
+      }
+      nav button {
+        display: grid;
+        place-items: center;
+        flex: 1;
+        background: none;
+        font-size: 12px;
+        padding: 7px 0;
+        gap: 3px;
+        color: #bed0cf;
+      }
+      nav .on {
+        background: #081718;
+        color: var(--m);
+        border-radius: 25px;
+      }
+      svg {
+        display: block;
+      }
+      dialog {
+        background: #192e31;
+        color: inherit;
+        width: min(94%, 540px);
+        padding: 18px;
+        border: 1px solid #385559;
+        border-radius: 24px;
+        max-height: 88dvh;
+      }
+      dialog::backdrop {
+        background: #020c10ba;
+      }
+      #msg {
+        position: fixed;
+        left: 10%;
+        right: 10%;
+        top: 8%;
+        z-index: 9;
+        text-align: center;
+        background: #ffe0bd;
+        color: #142121;
+        padding: 13px;
+        border-radius: 16px;
+      }
+      a {
+        color: var(--m);
+      }
+      .robot {
+        width: 91px;
+        flex: none;
+        overflow: visible;
+        animation: hop 1.15s ease-in-out infinite;
+      }
+      .leg {
+        animation: step 0.58s ease-in-out infinite alternate;
+        transform-origin: 45px 66px;
+      }
+      .leg.back {
+        animation-direction: alternate-reverse;
+      }
+      .eyes {
+        animation: blink 4s infinite;
+        transform-origin: 50px 32px;
+      }
+      @keyframes hop {
+        50% {
+          transform: translateY(-5px);
+        }
+      }
+      @keyframes step {
+        from {
+          transform: rotate(-26deg);
+        }
+        to {
+          transform: rotate(25deg);
+        }
+      }
+      @keyframes blink {
+        48%,
+        52% {
+          transform: scaleY(1);
+        }
+        50% {
+          transform: scaleY(0.04);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none !important;
+        }
+      }
+      .chart {
+        width: 100%;
+        height: 92px;
+      }
+      .cover {
+        width: 100%;
+        aspect-ratio: 16/9;
+        background: #041011;
+        border-radius: 16px;
+        border: 0;
+        min-height: 202px;
+      }
+      .thumb {
+        width: 84px;
+        aspect-ratio: 16/10;
+        object-fit: cover;
+        border-radius: 10px;
+      }
+      .bar {
+        font-size: 11px;
+        letter-spacing: 1.6px;
+        text-transform: uppercase;
+        font-weight: 800;
+        color: var(--m);
+      }
+      .tap {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        background: transparent;
+        padding: 7px 0;
+        text-align: left;
+        width: 100%;
+        font-size: 16px;
+      }
+      .tap:after {
+        content: "›";
+        font-size: 21px;
+        margin-left: auto;
+        color: var(--s);
+      }
+      .scroll {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+      }
+      .scroll button {
+        flex-shrink: 0;
+      }
+      summary {
+        font-weight: bold;
+        padding: 6px 0;
+        cursor: pointer;
+      }
+      summary:after {
+        content: "＋";
+        color: var(--m);
+      }
+      details[open] > summary:after {
+        content: "−";
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="page"></main>
+    <nav id="nav"></nav>
+    <dialog id="dlg"></dialog>
+    <div id="msg" hidden></div>
+    <script>
+      "use strict";
+      const $ = (s) => document.querySelector(s),
+        page = $("#page"),
+        dlg = $("#dlg"),
+        ios = !!window.webkit?.messageHandlers?.vita,
+        android =
+          /Android/.test(navigator.userAgent) && location.protocol !== "file:";
+      const pad = (n) => String(n).padStart(2, "0"),
+        ymd = (d) =>
+          d.getFullYear() +
+          "-" +
+          pad(d.getMonth() + 1) +
+          "-" +
+          pad(d.getDate()),
+        now = () => ymd(new Date()),
+        shift = (d, n) =>
+          new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10),
+        wd = (d) => (new Date(d).getUTCDay() + 6) % 7,
+        dates = (d, n) => Array.from({ length: n }, (_, i) => shift(d, i));
+      const esc = (v) =>
+          String(v ?? "").replace(
+            /[&<>"']/g,
+            (c) =>
+              ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#39;",
+              })[c],
+          ),
+        id = () =>
+          Date.now().toString(36) + Math.random().toString(36).slice(2),
+        clock = (t) => {
+          let s = Math.round(t);
+          return s > 0
+            ? (s >= 3600 ? Math.floor(s / 3600) + ":" : "") +
+                pad(Math.floor(s / 60) % 60) +
+                ":" +
+                pad(s % 60)
+            : "—";
+        },
+        duration = (m) =>
+          m ? Math.floor(m / 60) + "時" + pad(Math.round(m) % 60) + "分" : "—",
+        km = (x) => Number((+x || 0).toFixed(2)),
+        sum = (a) => a.reduce((x, y) => x + y, 0),
+        mean = (a) => (a.length ? sum(a) / a.length : 0),
+        hash = (s) => String(s),
+        num = (x) => parseFloat(x) || 0;
+      let N = {},
+        S = {},
+        today = now(),
+        view = "home",
+        dateFocus = today,
+        metric = "sleep",
+        period = 7,
+        selected = "",
+        busy = "",
+        tipIndex = 0,
+        pending = {},
+        timer,
+        backstack = [],
+        seq = 0;
+      const send = (action, data = {}) => {
+        let m = JSON.stringify({ action, ...data });
+        if (ios) webkit.messageHandlers.vita.postMessage(m);
+        else if (android) Vita.postMessage(m);
+        else if (action == "save") localStorage.vita = data.text;
+      };
+      function rpc(action, data) {
+        return new Promise((resolve, reject) => {
+          let key = String(++seq),
+            timeout = setTimeout(() => {
+              delete pending[key];
+              reject(Error("連線逾時"));
+            }, 48000);
+          pending[key] = (r, e) => {
+            clearTimeout(timeout);
+            delete pending[key];
+            e ? reject(Error(e)) : resolve(r);
+          };
+          send(action, { key, ...data });
+        });
+      }
+      function response(key, result, error) {
+        pending[key]?.(result, error);
+      }
+      const net = (url, method = "GET", headers = {}, body = "") =>
+        rpc("net", { url, method, headers, body });
+      async function request(url, method, headers, body) {
+        let r = await net(url, method, headers, body);
+        if (r.status < 200 || r.status >= 300) throw Error("HTTP " + r.status);
+        return r.body;
+      }
+      function toast(s) {
+        clearTimeout(timer);
+        let el = $("#msg");
+        el.textContent = s;
+        el.hidden = false;
+        timer = setTimeout(() => (el.hidden = true), 4200);
+      }
+      function projectWidget() {
+        if (!ios) return;
+        let schedule = {};
+        for (let d of dates(today, 8))
+          if (session(d)) schedule[d] = caption(session(d));
+        let runs = allRuns()
+          .filter(
+            ([k, x]) =>
+              x.day >= shift(today, -36) &&
+              (S.brand !== "COROS" || S.manual[k]),
+          )
+          .map(([, x]) => ({ day: x.day, km: x.km }));
+        send("summary", {
+          source: S.brand,
+          runs,
+          schedule,
+          daily: { [today]: health(today) },
+          hidden: Object.keys(S.features).filter((k) => !S.features[k]),
+        });
+      }
+      function save() {
+        send("save", { text: JSON.stringify(S) });
+        projectWidget();
+      }
+      function closeBox() {
+        dlg.close();
+        dlg.innerHTML = "";
+      }
+      function modal(title, body) {
+        dlg.innerHTML = `<div class="row"><h2>${esc(title)}</h2>${btn("關閉", "close", "", "ghost")}</div><div class="stack">${body}</div>`;
+        if (!dlg.open) dlg.showModal();
+        dlg.scrollTop = 0;
+      }
+      function btn(t, k, v = "", cl = "") {
+        return `<button type="button" class="${cl}" data-k="${k}" data-v="${esc(v)}">${t}</button>`;
+      }
+      function field(n, t, v = "", type = "text", extra = "") {
+        return `<label>${t}<input name="${n}" type="${type}" value="${esc(v)}" ${extra}></label>`;
+      }
+      function select(n, t, a, cur) {
+        return `<label>${t}<select name="${n}">${Object.entries(a)
+          .map(
+            ([v, s]) =>
+              `<option value="${esc(v)}" ${String(cur) === v ? "selected" : ""}>${esc(s)}</option>`,
+          )
+          .join("")}</select></label>`;
+      }
+      const form = (k, body, v = "", t = "儲存") =>
+          `<form data-form="${k}" data-v="${esc(v)}">${body}<button class="cta">${t}</button><small class="err hot"></small></form>`,
+        card = (s) => '<section class="stack">' + s + "</section>",
+        row = (a, b) =>
+          '<div class="row"><div class="grow">' + a + "</div>" + b + "</div>",
+        head = (t, b = "") => row("<h2>" + t + "</h2>", b),
+        tag = (t) => '<span class="tag">' + esc(t) + "</span>",
+        bar = (f) =>
+          '<div class="line"><i style="width:' +
+          Math.min(100, Math.max(0, f * 100)) +
+          '%"></i></div>',
+        sub = (t) => "<small>" + esc(t) + "</small>",
+        tap = (t, k, v = "") => btn(t, k, v, "tap");
+      function go(k, remember = true) {
+        closeBox();
+        if (remember && view !== k) backstack.push(view);
+        view = k;
+        draw();
+        window.scrollTo(0, 0);
+      }
+      function back() {
+        if (dlg.open) {
+          closeBox();
+          return;
+        }
+        go(backstack.pop() || "home", false);
+      }
+      const playlist = "PLYIXFg29-8qj1vDNI6GZNjaPdQkJsdeSb",
+        names = {
+          home: "今日",
+          record: "紀錄",
+          train: "訓練",
+          video: "跟練",
+          me: "我的",
+          power: "跑力與配速",
+          plan: "備賽安排與多距離分析",
+          gear: "跑鞋裝備",
+          day: "當日安排",
+          play: "播放課程",
+          watch: "手錶與健康資料",
+          boost: "升級加成",
+          water: "飲水",
+          supp: "保健品",
+          race: "賽事倒數",
+          body: "身體紀錄",
+          library: "課表明細",
+        };
+      const icons = [
+        "M3 10 12 3l9 7v11H3z M9 21v-7h6v7",
+        "M4 20V10m5 10V4m5 16v-7m5 7V7",
+        "M3 8h4v8H3zM17 8h4v8h-4zM7 12h10M1 10v4m22-4v4",
+        "M3 5h18v14H3zM10 9l5 3-5 3z",
+        "M4 21a8 8 0 0 1 16 0M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+      ];
+      const ico = (i) =>
+        `<svg width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="${icons[i]}"/></svg>`;
+      function vdot(km, sec) {
+        const t = sec / 60,
+          v = (km * 1000) / t;
+        return (
+          (-4.6 + 0.182258 * v + 0.000104 * v * v) /
+          (0.8 +
+            0.1894393 * Math.exp(-0.012778 * t) +
+            0.2989558 * Math.exp(-0.1932605 * t))
+        );
+      }
+      function formula(km, sec) {
+        const v = vdot(km, sec);
+        if (
+          !Number.isFinite(v) ||
+          v < 10 ||
+          v > 100 ||
+          km < 1 ||
+          km > 50 ||
+          sec / km < 120 ||
+          sec / km > 960
+        )
+          throw Error("請確認距離與完賽時間");
+        const pace = (f) =>
+          60000 /
+          ((Math.sqrt(0.182258 ** 2 + 4 * 0.000104 * (4.6 + v * f)) -
+            0.182258) /
+            0.000208);
+        const races = [5, 10, 21.0975, 42.195].map((d) => {
+          let l = d * 80,
+            h = d * 2000;
+          for (let i = 0; i < 48; i++) {
+            let m = (l + h) / 2;
+            if (vdot(d, m) > v) l = m;
+            else h = m;
+          }
+          return Math.round(h);
+        });
+        let i = pace(0.975);
+        return {
+          v: +v.toFixed(2),
+          races,
+          paces: [
+            pace(0.63),
+            pace(0.73),
+            races[3] / 42.195,
+            pace(0.88),
+            i,
+            i - 20 + Math.max(0, Math.min(5, ((v - 47) * 5) / 3)),
+          ].map(Math.round),
+        };
+      }
+      const empty = () => ({
+        daily: {},
+        activities: {},
+        plan: {},
+        evo: {},
+        pr: "",
+      });
+      const seconds = (s) =>
+        s?.split(":").reduce((a, b) => a * 60 + Number(b), 0);
+      function minutes(s) {
+        if (s && /\d+\s*(h|min)/.test(s))
+          return (
+            +(s.match(/(\d+)\s*h/)?.[1] || 0) * 60 +
+            +(s.match(/(\d+)\s*min/)?.[1] || 0)
+          );
+      }
+      const iso = (d) => d.replace(/^(\d{4})(\d\d)(\d\d)$/, "$1-$2-$3");
+      function parse(key, s, refs = {}) {
+        const out = empty();
+        const row = (d) => (out.daily[iso(d)] ??= {});
+        const field = (t, r) => t.match(r)?.[1]?.trim();
+        function pick(o, t, fields) {
+          for (const [k, r] of Object.entries(fields)) {
+            const x = field(t, r);
+            if (
+              x !== undefined &&
+              x !== "" &&
+              Number.isFinite(+x.replaceAll(",", ""))
+            )
+              o[k] = +x.replaceAll(",", "");
+          }
+        }
+        if (key === "acts") {
+          for (const a of s.split(/\n(?=\d+\.\s)/)) {
+            const head = a.match(/^\d+\.\s+(.+?)\s+[—–-]\s+(\d{4}-\d\d-\d\d)/);
+            if (!head) continue;
+            const labelId = field(a, /LabelId:\s*(\d+)/i),
+              sportType = +field(a, /SportType:\s*(\d+)/i);
+            if (!labelId || !Number.isFinite(sportType)) continue;
+            const id = hash(labelId);
+            refs[id] = { labelId, sportType };
+            const o = (out.activities[id] = {
+              day: head[2],
+              kind: head[1],
+              sport: sportType,
+              sec: seconds(field(a, /Duration:\s*([\d:]+)/)),
+              run: [100, 101, 102, 103].includes(sportType),
+            });
+            pick(o, a, {
+              km: /Distance:\s*([\d.]+) km/,
+              hr: /Avg HR:\s*(\d+)/,
+              kcal: /Calories:\s*(\d+)/,
+              sets: /Sets:\s*(\d+)/,
+            });
+          }
+        } else if (key === "plan") {
+          const counts = {};
+          for (const a of s.split(/\n(?=\d{4}-\d\d-\d\d\s*\n)/)) {
+            const h = a.match(/^(\d{4}-\d\d-\d\d)\s*\n([^\n]+)/);
+            if (!h) continue;
+            const name = h[2].trim(),
+              k = h[1] + name;
+            const id = "c" + hash(k + (counts[k] = (counts[k] || 0) + 1));
+            const o = (out.plan[id] = {
+              day: h[1],
+              name,
+              sec: seconds(field(a, /Estimated Time:\s*([\d:]+)/)),
+            });
+            pick(o, a, { km: /Distance:\s*([\d.]+)/, tl: /Load:\s*(\d+)/ });
+          }
+        } else if (key === "pr")
+          out.pr = s.replace(/, activity \d+/gi, "").slice(0, 5000);
+        else if (key === "evo") {
+          const o = out.evo;
+          pick(o, s, {
+            vo: /VO2max:\s*([\d.]+)/,
+            level: /Running Level:\s*([\d.]+)/,
+            threshold: /Threshold HR:\s*(\d+)/,
+          });
+          o.pace = field(s, /Threshold Pace:\s*([\d:]+)/);
+          o.predict = ["5 km", "10 km", "Half Marathon", "Marathon"].map(
+            (n) =>
+              field(s, new RegExp("^" + n + " Prediction: ([0-9:]+)", "mi")) ||
+              "",
+          );
+        } else if (key === "health") {
+          for (const a of s
+            .split(/--- (\d{8}) ---/)
+            .slice(1)
+            .reduce((a, x, i) => {
+              if (i % 2) a.at(-1).push(x);
+              else a.push([x]);
+              return a;
+            }, [])) {
+            const [d, t] = a,
+              o = row(d);
+            pick(o, t, {
+              steps: /Steps: ([\d,]+)/,
+              kcal: /Calories: ([\d,]+)/,
+              stress: /Average Stress: (\d+)/,
+              avg: /Heart Rate: Avg (\d+)/,
+              min: /Heart Rate: .*Min (\d+)/,
+              max: /Heart Rate: .*Max (\d+)/,
+              rhr: /Test RHR: (\d+)/,
+              sleepHr: /Sleep HR: Avg (\d+)/,
+            });
+            for (const [k, n] of Object.entries({
+              sleep: "Total",
+              deep: "Deep",
+              light: "Light",
+              rem: "REM",
+              awake: "Awake",
+              exercise: "Exercise",
+              high: "High",
+              low: "Low",
+              relaxed: "Relaxed",
+              medium: "Medium",
+            })) {
+              const m = minutes(field(t, new RegExp(n + ": ([^|\\n]+)")));
+              if (m != null) o[k] = m;
+            }
+          }
+        } else if (key === "rec" || key === "evod") {
+          for (const [, d, t] of s.matchAll(/^(\d{4}-\d\d-\d\d): (.+)$/gm)) {
+            if (key === "rec") pick(row(d), t, { recovery: /^(\d+)\s*%/ });
+            else
+              pick(row(d), t, {
+                vo: /VO2max ([\d.]+)/,
+                level: /running level ([\d.]+)/,
+                threshold: /threshold HR (\d+)/,
+                short: /load 7-day (\d+)/,
+                long: /load 6-week (\d+)/,
+                ratio: /ratio ([\d.]+)/,
+              });
+          }
+        } else {
+          for (const t of s
+            .split("Sleep HRV Time Series")[0]
+            .split(/\n(?=\d{4}-\d\d-\d\d:?\s*\n)/)) {
+            let d = field(t, /^(\d{4}-\d\d-\d\d)/);
+            if (!d) continue;
+            if (key === "hrv")
+              pick(row(d), t, {
+                hrv: /HRV Avg: (\d+)/,
+                base: /Baseline: (\d+)/,
+                lo: /Normal Range: (\d+)/,
+                hi: /Normal Range: \d+ - (\d+)/,
+              });
+            if (key === "load")
+              pick(row(d), t, {
+                short: /Short-Term Load: (\d+)/,
+                long: /Long-Term Load: (\d+)/,
+                ratio: /Load Ratio: ([\d.]+)/,
+              });
+            if (key === "sleep" && !t.includes("not available")) {
+              pick(row(d), t, {
+                score: /Sleep Score: (\d+)/,
+                wakeups: /Awake Count.*: (\d+)/,
+              });
+              const m = minutes(field(t, /Main Sleep \(asleep\): (.+)/));
+              if (m != null) row(d).main = m;
+            }
+          }
+        }
+        return out;
+      }
+      // Calibration: marathon seconds for levels 15..90 from the public KFCS v4 calculator.
+      // https://kfcs.tw/tools/running/run-power/ (2026-12-26). Separate scale from Daniels VDOT.
+      const marathon = [
+        32641.68046, 31149.45875, 29787.70707, 28540.03098, 27392.67236, 26334,
+        25359, 24391, 23556, 22727, 21991, 21299, 20603, 20043, 19506, 18896,
+        18372, 17912, 17499, 17049, 16649, 16218, 15770, 15347, 14973, 14667,
+        14263, 13915, 13540, 13341, 13021, 12766, 12542, 12277, 12091, 11890,
+        11702, 11497, 11342, 11168, 10985, 10844, 10727, 10595, 10425, 10294,
+        10107, 9933, 9828, 9680, 9496, 9390, 9299, 9193, 9088, 8940, 8720, 8606,
+        8501, 8404, 8325, 8246, 8137, 7902, 7823, 7745, 7669, 7530, 7477, 7425,
+        7320, 7240, 7186, 7160, 7134, 7107,
+      ];
+      function equivalent(index, m) {
+        const exponent =
+          1.0594 - 0.04467 * Math.exp(-Math.max(index + 15, 30) / 13.15);
+        const mile = m === 1600 || Math.abs(m - 1609.344) < 0.05;
+        const target = mile ? 1500 : m === 1000 ? 800 : m;
+        let t = marathon[index],
+          prev = 42195;
+        for (const [floor, k] of [
+          [5000, exponent],
+          [3000, 1.061],
+          [1500, 1.095],
+          [800, 1.135],
+          [400, 1.228],
+          [200, 1.167],
+        ]) {
+          const end = Math.max(floor, target);
+          t *= Math.pow(end / prev, k);
+          if (end === target) break;
+          prev = end;
+        }
+        if (mile) t *= Math.pow(1609.344 / 1500, 1.135);
+        if (m === 1000) t *= Math.pow(1.25, 1.2011);
+        return t;
+      }
+      function rq(km, seconds) {
+        const m = km * 1000;
+        if (!(m >= 200 && m <= 42195 && seconds > 0)) return null;
+        const t = marathon.map((_, i) => equivalent(i, m));
+        if (seconds > t[0] || seconds < t.at(-1)) return null;
+        let j = t.findIndex((x) => x <= seconds);
+        if (j === 0) return 15;
+        return Number(
+          (15 + j - (seconds - t[j]) / (t[j - 1] - t[j])).toFixed(2),
+        );
+      }
+      const base = "https://personal.connectapi.garmin.com";
+      async function garmin(key, from, to, request = mobileFetch) {
+        async function get(path, auth, method = "GET") {
+          const res = await request(base + path, {
+            method,
+            headers: { Authorization: auth },
+            redirect: "error",
+          });
+          if (!res.ok) throw Error("Garmin " + res.status);
+          return method === "POST" ? res.text() : res.json();
+        }
+        let token = (
+          await get(
+            "/personalapitoken-service/personal-api/personal-api-key/token",
+            "ApiKey " + key,
+            "POST",
+          )
+        ).trim();
+        if (token.startsWith("{")) token = JSON.parse(token).access_token;
+        if (!token) throw Error("Garmin");
+        const read = (p) => get(p, "Bearer " + token);
+        const obj = empty(),
+          failed = [],
+          range = "?startDate=" + from + "&endDate=" + to;
+        for (let start = 0; start < 1000; start += 100) {
+          const a = await read(
+            "/activitylist-service/activities/search/activities" +
+              range +
+              "&start=" +
+              start +
+              "&limit=100",
+          );
+          if (!Array.isArray(a)) throw Error("Garmin");
+          for (const x of a) {
+            const kind = x.activityType?.typeKey || "other";
+            if (!x.startTimeLocal || !x.activityId) continue;
+            obj.activities["g" + hash(String(x.activityId))] = {
+              day: x.startTimeLocal.slice(0, 10),
+              kind,
+              gear: x.gearName || x.gear?.displayName,
+              run: /running|treadmill|track_run/i.test(kind),
+              sec: Math.round(x.duration || 0),
+              km: +((x.distance || 0) / 1000).toFixed(2),
+              hr: Math.round(x.averageHR) || undefined,
+              kcal: x.calories,
+              power: x.avgPower,
+              climb: x.elevationGain,
+              cadence: x.averageRunningCadenceInStepsPerMinute,
+            };
+          }
+          if (a.length < 100) break;
+        }
+        function add(d, fields) {
+          if (!d) return;
+          const row = (obj.daily[d] ??= {});
+          for (const [k, v] of Object.entries(fields))
+            if (Number.isFinite(v) && v >= 0) row[k] = Math.round(v * 10) / 10;
+        }
+        const min = (x) => (x != null ? Math.round(x / 60) : null);
+        const period = "/" + from + "/" + to;
+        const items = [
+          [
+            "日常",
+            "/usersummary-service/v2/dailysummaries" + range,
+            (r) =>
+              r.data.forEach((x) =>
+                add(x.calendarDate, {
+                  steps: x.movement?.steps?.value ?? x.movement?.steps,
+                  kcal: x.calories?.burnedActive,
+                  rhr: x.heartRate?.restingValue,
+                  min: x.heartRate?.minValue,
+                  max: x.heartRate?.maxValue,
+                  stress: x.stress?.avgLevel,
+                  battery: x.bodyBattery?.latestValue,
+                  spo2: x.pulseOx?.avgValue,
+                  resp: x.respiration?.avgValue,
+                }),
+              ),
+          ],
+          [
+            "HRV",
+            "/hrv-service/hrv/daily" + period,
+            (r) =>
+              r.hrvSummaries.forEach((x) =>
+                add(x.calendarDate, {
+                  hrv: x.lastNightAvg,
+                  lo: x.baseline?.balancedLow,
+                  hi: x.baseline?.balancedUpper,
+                }),
+              ),
+          ],
+          [
+            "睡眠",
+            "/sleep-service/sleep/dailySleepSummariesByDate" + range,
+            (r) =>
+              r.forEach((x) =>
+                add(x.calendarDate, {
+                  sleep: min(x.sleepTimeSeconds),
+                  deep: min(x.deepSleepSeconds),
+                  light: min(x.lightSleepSeconds),
+                  rem: min(x.remSleepSeconds),
+                  awake: min(x.awakeSleepSeconds),
+                  score: x.sleepScores?.overall?.value,
+                  sleepHr: x.avgHeartRate,
+                }),
+              ),
+          ],
+          [
+            "VO2max",
+            "/metrics-service/metrics/maxmet/daily" + period,
+            (r) =>
+              r.forEach((x) =>
+                add(x.generic?.calendarDate, {
+                  vo: x.generic?.vo2MaxPreciseValue ?? x.generic?.vo2MaxValue,
+                }),
+              ),
+          ],
+        ];
+        for (const [k, path, fn] of items)
+          try {
+            fn(await read(path));
+          } catch {
+            failed.push(k);
+          }
+        return { obj, failed };
+      }
+      const mobileFetch = async (url, { method, headers }) => {
+        let r = await net(url, method, headers);
+        return {
+          ok: r.status >= 200 && r.status < 300,
+          status: r.status,
+          text: () => r.body,
+          json: () => JSON.parse(r.body),
+        };
+      };
+      const secret = (key, value) => rpc("secret", { name: key, value });
+      function mergeData(db, obj) {
+        for (let [d, r] of Object.entries(obj.daily || {}))
+          Object.assign((db.daily[d] ??= {}), r);
+        Object.assign(db.activities, obj.activities || {});
+        Object.assign(db.plan, obj.plan || {});
+      }
+      function boot(raw, native = {}) {
+        N = native;
+        S = Object.assign(
+          {
+            brand: "COROS",
+            sources: { COROS: empty(), Garmin: empty(), Health: empty() },
+            manual: {},
+            shoe: {},
+            assign: {},
+            slots: {},
+            lessons: [],
+            courseDone: {},
+            tests: [],
+            days: {},
+            features: { water: true, supp: true, boost: true },
+            water: {},
+            waterGoal: 2000,
+            subs: [],
+            races: [],
+            body: [],
+            weekly: [],
+            goal: 0,
+            xp: {},
+            rank: 0,
+          },
+          raw || {},
+        );
+        if (ios && N.coros) S.sources.COROS = N.coros;
+        if (!S.migrated) {
+          S.migrated = true;
+          S.lessons = (N.legacy || []).map((x) => ({
+            ...x,
+            video: videoID(x.url),
+          }));
+          for (let x of S.lessons) if (x.checkedAt) S.courseDone[x.id] = x.date;
+          S.lessons.push({
+            id: id(),
+            list: playlist,
+            title: "壺鈴訓練課表",
+            series: "壺鈴訓練",
+            date: today,
+          });
+          if (N.test)
+            try {
+              formula(N.test.km, N.test.sec);
+              S.tests.push(N.test);
+            } catch {}
+          save();
+        }
+        refresh(N);
+        if (!S.seedTried && S.lessons.some((x) => x.list === playlist)) {
+          S.seedTried = true;
+          save();
+          importList(playlist, today, 2, "壺鈴訓練", true).catch(() => {});
+        }
+        if (S.brand === "Garmin" && S.linked && S.last !== today)
+          syncWatch().catch(() => {});
+      }
+      function refresh(native = N) {
+        N = native;
+        today = now();
+        if (ios && N.coros) S.sources.COROS = N.coros;
+        if (native.health) {
+          mergeData(S.sources.Health, native.health);
+          S.brand = "Health";
+          save();
+        }
+        if (ios) projectWidget();
+        if (
+          !dlg.open &&
+          view !== "play" &&
+          !document.activeElement.matches("input,select,textarea")
+        )
+          draw();
+      }
+      const db = () => S.sources[S.brand],
+        brand = () => (S.brand === "Health" ? "Health Connect" : S.brand);
+      const allRuns = () =>
+        [...Object.entries(db().activities), ...Object.entries(S.manual)]
+          .filter(([, x]) => x.run && x.km > 0)
+          .sort((a, b) => b[1].day.localeCompare(a[1].day));
+      const perDay = (d) => allRuns().filter(([, x]) => x.day === d),
+        distance = (a, b) =>
+          km(
+            sum(
+              allRuns()
+                .filter(([, x]) => x.day >= a && x.day <= b)
+                .map(([, x]) => +x.km),
+            ),
+          ),
+        week = (d) => dates(shift(d, -wd(d)), 7),
+        health = (d) => ({ ...db().daily[d], ...S.days[d] }),
+        sleep = (d) => health(d).sleep || health(d).main;
+      function dayRuns(d) {
+        return distance(d, d);
+      }
+      function setBrand(name) {
+        S.brand = name;
+        save();
+        draw();
+      }
+      async function syncWatch() {
+        if (busy) return;
+        if (ios && S.brand === "COROS") {
+          send("native", { name: "coros" });
+          return;
+        }
+        if (S.brand === "Health") {
+          send("health");
+          return;
+        }
+        busy = "同步中…";
+        draw();
+        try {
+          let from = shift(today, -29),
+            source = S.brand;
+          if (source === "Garmin") {
+            let key = await secret("garmin");
+            if (!key) throw Error("請先輸入 Garmin 個人 API 金鑰");
+            let { obj, failed } = await garmin(key, from, today);
+            mergeData(S.sources.Garmin, obj);
+            S.linked = true;
+            S.last = today;
+            S.status = failed.length
+              ? "部分未取得 · " + failed.join("、")
+              : "完成同步";
+            for (let [key, r] of Object.entries(obj.activities))
+              if (
+                r.run &&
+                r.gear &&
+                typeof r.gear === "string" &&
+                !S.assign[key]
+              ) {
+                let shoe =
+                  Object.keys(S.shoe).find((k) => S.shoe[k].name === r.gear) ||
+                  id();
+                S.shoe[shoe] ??= {
+                  name: r.gear,
+                  base: 0,
+                  limit: 600,
+                  use: "通用",
+                };
+                S.assign[key] = shoe;
+              }
+          } else {
+            await corosAndroid(from);
+            S.cdate = today;
+          }
+          save();
+          toast(brand() + " · " + S.status);
+        } catch (e) {
+          toast("同步未完成，保留先前資料。" + e.message);
+        } finally {
+          busy = "";
+          draw();
+        }
+      }
+      const hosts = [
+          "https://mcp.coros.com",
+          "https://mcpus.coros.com",
+          "https://mcpeu.coros.com",
+          "https://mcpcn.coros.com",
+        ],
+        redirect = "http://127.0.0.1:43123/callback",
+        scope = "openid offline_access mcp.tools";
+      async function corosAndroid(from) {
+        const get = async (url, data, h = {}) =>
+          JSON.parse(
+            await request(
+              url,
+              data ? "POST" : "GET",
+              { "Content-Type": "application/json", ...h },
+              data ? JSON.stringify(data) : "",
+            ),
+          );
+        let c = JSON.parse((await secret("coros")) || "null");
+        if (!c) {
+          let issuer = (
+            await get(hosts[0] + "/.well-known/openid-configuration")
+          ).issuer.replace(/\/$/, "");
+          if (!hosts.includes(issuer)) throw Error("未知的授權區域");
+          let client = (
+            await get(issuer + "/connect/register", {
+              client_name: "VitaDay",
+              redirect_uris: [redirect],
+              grant_types: ["authorization_code", "refresh_token"],
+              response_types: ["code"],
+              scope,
+              token_endpoint_auth_method: "none",
+            })
+          ).client_id;
+          let reg = await get(issuer + "/api/v1/cli/login-sessions", {
+            clientId: client,
+          });
+          if (
+            !/^https:\/\/([a-z0-9-]+\.)*coros\.com\//i.test(reg.loginUrl) ||
+            !/^[\w-]+$/.test(reg.sessionId)
+          )
+            throw Error("授權網址無效");
+          let pk = await rpc("pkce", {});
+          send("open", { url: reg.loginUrl });
+          let ticket;
+          for (let i = 0; i < 100; i++) {
+            await new Promise((r) => setTimeout(r, 2600));
+            let a = await get(
+              issuer + "/api/v1/cli/login-sessions/" + reg.sessionId + "/claim",
+              {},
+              { "X-Poll-Token": reg.pollToken },
+            );
+            if (a.status === "pending") continue;
+            ticket = a.loginTicket;
+            break;
+          }
+          if (!ticket) throw Error("請重新授權");
+          let auth = await net(
+            issuer +
+              "/oauth2/authorize?" +
+              new URLSearchParams({
+                response_type: "code",
+                client_id: client,
+                redirect_uri: redirect,
+                scope,
+                code_challenge: pk.challenge,
+                code_challenge_method: "S256",
+                state: pk.state,
+                resource: issuer + "/mcp",
+                login_ticket: ticket,
+              }),
+          );
+          let callback = new URL(auth.location);
+          if (
+            callback.origin + callback.pathname !== redirect ||
+            callback.searchParams.get("state") !== pk.state
+          )
+            throw Error("回傳網址無效");
+          c = {
+            issuer,
+            client,
+            code: callback.searchParams.get("code"),
+            verifier: pk.verifier,
+          };
+        }
+        if (!hosts.includes(c.issuer)) throw Error("未知來源");
+        if (!c.exp || c.exp < Date.now() + 60000) {
+          let body = {
+            client_id: c.client,
+            ...(c.refresh
+              ? { grant_type: "refresh_token", refresh_token: c.refresh }
+              : {
+                  grant_type: "authorization_code",
+                  code: c.code,
+                  redirect_uri: redirect,
+                  code_verifier: c.verifier,
+                }),
+          };
+          let token = JSON.parse(
+            await request(
+              c.issuer + "/oauth2/token",
+              "POST",
+              { "Content-Type": "application/x-www-form-urlencoded" },
+              String(new URLSearchParams(body)),
+            ),
+          );
+          if (!token.access_token) throw Error("授權失效，請解除再連結");
+          c = {
+            issuer: c.issuer,
+            client: c.client,
+            access: token.access_token,
+            refresh: token.refresh_token || c.refresh,
+            exp: Date.now() + 1000 * (token.expires_in || 3600),
+          };
+          await secret("coros", JSON.stringify(c));
+        }
+        let headers = {
+            Authorization: "Bearer " + c.access,
+            Accept: "application/json, text/event-stream",
+            "Content-Type": "application/json",
+          },
+          i = 0;
+        async function call(method, params) {
+          let r = await net(
+            c.issuer + "/mcp",
+            "POST",
+            headers,
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: method.startsWith("notifications") ? undefined : ++i,
+              method,
+              params,
+            }),
+          );
+          if (r.session) headers["Mcp-Session-Id"] = r.session;
+          if (r.status >= 300) throw Error("COROS " + r.status);
+          if (method.startsWith("notifications")) return;
+          let text = r.body.trim();
+          if (!text.startsWith("{"))
+            text = text
+              .split("\n")
+              .filter((x) => x.startsWith("data:"))
+              .at(-1)
+              ?.slice(5);
+          let value = JSON.parse(text).result;
+          if (!value || value.isError) throw Error("無法取得 " + method);
+          return value;
+        }
+        let init = await call("initialize", {
+          protocolVersion: "2025-06-18",
+          capabilities: {},
+          clientInfo: { name: "VitaDay", version: "1.19" },
+        });
+        headers["MCP-Protocol-Version"] = init.protocolVersion;
+        if (headers["Mcp-Session-Id"])
+          await call("notifications/initialized", {});
+        const range = (a, b) => ({
+            startDate: a.replaceAll("-", ""),
+            endDate: b.replaceAll("-", ""),
+          }),
+          args = range(from, today);
+        let failed = [],
+          n = 0;
+        for (let [k, name, arg] of [
+          ["acts", "querySportRecords", { ...args, limit: 100 }],
+          ["sleep", "querySleepOverview", args],
+          ["health", "queryDailyHealthData", args],
+          ["rec", "queryEvoLab", { section: "recovery", ...args }],
+          ["hrv", "querySleepHrv", { days: 7 }],
+          ["plan", "queryTrainingSchedule", range(today, shift(today, 28))],
+        ]) {
+          try {
+            let raw = (
+              await call("tools/call", { name, arguments: arg })
+            ).content
+              .map((t) => t.text)
+              .join("\n")
+              .replaceAll("\r", "");
+            if (raw.startsWith('"')) raw = JSON.parse(raw);
+            let data = parse(k, raw);
+            if (
+              !Object.keys(data.daily).length &&
+              !Object.keys(data.activities).length &&
+              !Object.keys(data.plan).length &&
+              !/^No /i.test(raw)
+            )
+              throw Error(k);
+            if (k === "plan") S.sources.COROS.plan = {};
+            mergeData(S.sources.COROS, data);
+            n++;
+          } catch {
+            failed.push(k);
+          }
+        }
+        if (!n) throw Error("請檢查 COROS 授權");
+        S.status = failed.length
+          ? "部分未取得 · " + failed.join("、")
+          : "同步完成";
+      }
+      function watch() {
+        let gar = S.brand === "Garmin",
+          hc = S.brand === "Health";
+        return (
+          card(
+            head("資料來源", tag(brand())) +
+              '<div class="row">' +
+              ["COROS", "Garmin", ...(android ? ["Health"] : [])]
+                .map((k) =>
+                  btn(
+                    k === "Health" ? "Health Connect" : k,
+                    "brand",
+                    k,
+                    k === S.brand ? "cta grow" : "grow",
+                  ),
+                )
+                .join("") +
+              "</div>" +
+              sub("切換後，月曆、睡眠與訓練建議只讀取指定來源和手動紀錄。") +
+              (gar
+                ? form(
+                    "gar",
+                    field(
+                      "key",
+                      "Garmin Connect 個人 API 金鑰",
+                      "",
+                      "password",
+                      'required autocomplete="off"',
+                    ) +
+                      btn(
+                        "開啟 Garmin 個人 API",
+                        "url",
+                        "https://developer.garmin.com/gc-developer-program/personal/personal-api/",
+                        "ghost",
+                      ),
+                    "",
+                    "儲存並同步",
+                  ) +
+                  sub(
+                    S.linked
+                      ? "上次同步 " + S.last + " · " + S.status
+                      : "需有個人 API 存取權。也可直接匯入 TCX。",
+                  )
+                : hc
+                  ? sub(
+                      "Android 14 起可讀取 Health Connect 中已由其他 App 寫入的跑步、距離和睡眠。",
+                    )
+                  : sub(
+                      ios
+                        ? N.connected
+                          ? "已連結 · 點下方管理同步與報表"
+                          : "授權 COROS 後，回到首頁更新資料。"
+                        : "透過 COROS 官方登入授權，完成後回到 App。" +
+                            (S.cdate ? "上次同步 " + S.cdate : ""),
+                    )) +
+              btn(
+                busy ||
+                  (ios && !gar && !hc
+                    ? "COROS 連結與報表"
+                    : "連結 / 同步近 30 天"),
+                "sync",
+                "",
+                "wide cta",
+              ) +
+              (!hc && (!ios || gar)
+                ? btn("解除連結（保留紀錄）", "unlink", "", "ghost")
+                : ""),
+          ) +
+          card(
+            head("補充紀錄") +
+              btn("匯入跑步 TCX 檔", "file", "tcx") +
+              btn("手動記錄跑步、睡眠與恢復", "manual", today) +
+              sub("每筆活動只計算一次。若同日已有相同距離，匯入前請核對。"),
+          )
+        );
+      }
+      function fileIn(mode, text) {
+        if (mode === "tcx") {
+          let doc = new DOMParser().parseFromString(text, "application/xml"),
+            a = [...doc.getElementsByTagNameNS("*", "Activity")].filter(
+              (x) => x.getAttribute("Sport") === "Running",
+            );
+          if (!a.length) throw Error("找不到跑步活動");
+          let n = 0;
+          for (let x of a) {
+            let laps = [...x.getElementsByTagNameNS("*", "Lap")],
+              start = laps[0]?.getAttribute("StartTime"),
+              d = new Date(start);
+            if (!laps.length || !Number.isFinite(+d) || d > new Date())
+              continue;
+            let total = (k) =>
+                sum(
+                  laps.map((l) =>
+                    num(
+                      [...l.children].find((y) => y.localName === k)
+                        ?.textContent,
+                    ),
+                  ),
+                ),
+              m = km(total("DistanceMeters") / 1000),
+              s = Math.round(total("TotalTimeSeconds")),
+              day = ymd(d);
+            if (
+              !m ||
+              !s ||
+              perDay(day).some(
+                ([, r]) => Math.abs(r.km - m) < 0.03 && Math.abs(r.sec - s) < 5,
+              )
+            )
+              continue;
+            S.manual["tcx" + d.getTime()] = {
+              day,
+              km: m,
+              sec: s,
+              run: true,
+              kind: "TCX",
+            };
+            n++;
+          }
+          if (!n) throw Error("沒有可新增的活動，請確認日期或重複紀錄");
+          save();
+          draw();
+          toast("已匯入 " + n + " 筆跑步");
+          return;
+        }
+        importCourse(JSON.parse(text));
+      }
+      const types = {
+          "-": "休息",
+          E: "輕鬆跑",
+          L: "LSD 長跑",
+          M: "馬拉松配速",
+          T: "閾值跑",
+          I: "間歇跑",
+          R: "反覆跑",
+          G: "比賽配速",
+          X: "交叉訓練",
+        },
+        targets = { 5: "5K", 10: "10K", 21.0975: "半馬", 42.195: "全馬" },
+        methods = { dan: "丹尼爾斯式", han: "漢森式", base: "基礎完賽" };
+      function best() {
+        return S.tests
+          .filter((x) => x.day <= today && x.day >= shift(today, -183))
+          .map((x) => ({
+            ...x,
+            ...formula(x.km, x.sec),
+            score: rq(x.km, x.sec),
+          }))
+          .sort((a, b) => b.v - a.v);
+      }
+      const current = () => best()[0];
+      function pace(t, f = current(), dist = S.cycle?.dist) {
+        if (!f || t === "-" || t === "X") return "";
+        let a = f.paces,
+          i = Object.keys(targets).indexOf(String(dist));
+        let s =
+          t === "G" && i >= 0
+            ? clock(f.races[i] / +dist)
+            : ["E", "L"].includes(t)
+              ? clock(a[1]) + "–" + clock(a[0])
+              : clock(a[{ M: 2, T: 3, I: 4, R: 5 }[t]]);
+        return s && s !== "—" ? s + " /km" : "";
+      }
+      function buildCycle({
+        dist,
+        method,
+        weeks,
+        start,
+        volume,
+        days,
+        longDay,
+      }) {
+        let numWeeks = +weeks,
+          target = +dist,
+          plan = {},
+          list = days.map(Number).sort((a, b) => a - b),
+          long = +longDay;
+        if (!list.includes(long) || list.length < 3)
+          throw Error("長跑日須勾選，每週至少選 3 天");
+        if (!current()) throw Error("請先儲存半年內全力實績");
+        let key = list.filter(
+          (i) => Math.min((i - long + 7) % 7, (long - i + 7) % 7) >= 2,
+        );
+        if (!key.length && method !== "base")
+          throw Error("請讓品質課和長跑日之間至少隔一天");
+        let first = key[0],
+          second = key.find((i) => Math.abs(i - first) >= 2);
+        const index = Object.keys(targets).indexOf(dist),
+          peak = [9, 14, 20, method === "han" ? 26 : 30][index];
+        for (let w = 0; w < numWeeks; w++) {
+          let left = numWeeks - w,
+            p = w / numWeeks,
+            base = p < 0.24,
+            light = (w + 1) % 4 === 0 && left > 3,
+            cut = left <= (target > 21.1 ? 3 : 2),
+            mult = cut
+              ? left === 1
+                ? 0.42
+                : left === 2
+                  ? 0.68
+                  : 0.83
+              : light
+                ? 0.78
+                : 1 + Math.min(0.36, 0.045 * w);
+          let total = volume * mult,
+            ld = Math.min(peak, total * (list.length === 3 ? 0.43 : 0.34)),
+            other = (total - ld) / (list.length - 1);
+          for (let j = 0; j < 7; j++) {
+            let d = shift(start, 7 * w + j),
+              i = wd(d),
+              type = "-",
+              work = "",
+              amount = 0,
+              stage = cut
+                ? "減量"
+                : light
+                  ? "恢復"
+                  : base
+                    ? "基礎"
+                    : p < 0.59
+                      ? "發展"
+                      : "專項";
+            if (list.includes(i)) {
+              type = "E";
+              amount = other;
+              if (i === long) {
+                type = "L";
+                amount = ld;
+              }
+              if (left === 1) {
+                if (i === long) {
+                  type = "G";
+                  amount = target;
+                  work = "目標賽事";
+                } else if ((long - i + 7) % 7 <= 1 || i > long) {
+                  type = "-";
+                  amount = 0;
+                }
+              } else if (
+                i === first &&
+                !light &&
+                !cut &&
+                !base &&
+                method !== "base" &&
+                amount >= 4
+              ) {
+                if (method === "han") {
+                  type = p < 0.56 ? "I" : "T";
+                  work =
+                    p < 0.56
+                      ? "4 × 400 m，段間慢跑 200 m"
+                      : "2 × 1 km，段間慢跑 400 m";
+                } else if (p < 0.42) {
+                  type = "R";
+                  work = "4 × 200 m，等距慢跑恢復";
+                } else if (p < 0.68 || target <= 10) {
+                  type = "I";
+                  work =
+                    amount >= 6
+                      ? "4 × 600 m，段間慢跑 2 分"
+                      : "4 × 400 m，段間慢跑 2 分";
+                } else {
+                  type = "T";
+                  work = "2 × 1 km，段間慢跑 2 分";
+                }
+              } else if (
+                i === second &&
+                list.length >= 5 &&
+                !light &&
+                !cut &&
+                !base &&
+                amount >= 5 &&
+                (method === "han" || (method === "dan" && w % 2 === 0))
+              ) {
+                type = method === "han" ? "G" : "T";
+                work =
+                  type === "G" && target <= 10
+                    ? "3 × 600 m，段間慢跑 2 分"
+                    : "主段 " + Math.max(2, Math.floor(amount * 0.55)) + " km";
+              }
+            }
+            plan[d] = { type, km: km(amount), work, stage, week: w + 1, dist };
+          }
+        }
+        return plan;
+      }
+      function tired() {
+        let h = health(today),
+          last = allRuns().find(([, r]) => r.day === shift(today, -1));
+        if (S.unwell === today) return "今天回報不適";
+        if (+h.rest > 0) return "恢復倒數還有 " + h.rest + " 小時";
+        if (h.recovery != null && h.recovery < 60)
+          return "恢復程度 " + h.recovery + "%";
+        if (sleep(today) && sleep(today) < 360) return "昨晚睡眠少於 6 小時";
+        if (last && last[1].sec >= 5400) return "昨天已完成長時間跑步";
+        return "";
+      }
+      function session(d) {
+        if (S.override?.[d]) return { ...S.override[d], src: "自訂" };
+        let watch = Object.values(db().plan).filter((x) => x.day === d);
+        if (watch.length)
+          return {
+            type: "X",
+            work: watch.map((x) => x.name).join("、"),
+            src: brand(),
+            km: watch[0].km,
+            external: true,
+          };
+        if (S.slots[d]) return { ...S.slots[d], src: "週期課表" };
+        let weekly = S.weekly[wd(d)] || N.weekly?.[wd(d)];
+        if (weekly && weekly !== "休息")
+          return { type: "X", work: weekly, src: "每週安排", external: true };
+        if (d !== today) return null;
+        if (perDay(d).length)
+          return {
+            type: "-",
+            work: "已完成跑步，今天不再加量",
+            src: "自動安排",
+          };
+        if (tired())
+          return { type: "-", work: tired() + "，優先恢復", src: "自動安排" };
+        let m = current(),
+          last = allRuns()
+            .slice(0, 6)
+            .map(([, r]) => r.sec / 60)
+            .filter((x) => x > 0);
+        let min = Math.max(
+          10,
+          Math.min(40, Math.round(((mean(last) || 30) * 0.75) / 5) * 5),
+        );
+        return m
+          ? {
+              type: "E",
+              work: "輕鬆跑 " + min + " 分鐘，保持能交談的強度",
+              km: km((min * 120) / (m.paces[0] + m.paces[1])),
+              src: "自動安排",
+            }
+          : {
+              type: "-",
+              work: "先加入近期實績，再安排配速。今天可休息或輕鬆走路。",
+              src: "自動安排",
+            };
+      }
+      function caption(s) {
+        return !s
+          ? "未排課"
+          : (s.external ? s.work : types[s.type]) +
+              (s.km ? " · " + km(s.km) + " km" : "");
+      }
+      function details(s) {
+        return s
+          ? esc(caption(s)) +
+              sub(
+                [s.external ? "" : s.work, pace(s.type, current(), s.dist)]
+                  .filter(Boolean)
+                  .join(" · "),
+              )
+          : "尚未排課";
+      }
+      function power() {
+        let b = best(),
+          f = b[0],
+          runs = allRuns()
+            .filter(
+              ([, x]) =>
+                x.day >= shift(today, -183) && x.km >= 1.5 && x.sec > 0,
+            )
+            .slice(0, 70);
+        let bestBy = Object.values(
+          b.reduce((o, x) => {
+            o[x.km] ??= x;
+            return o;
+          }, {}),
+        )
+          .sort((x, y) => x.km - y.km)
+          .filter((x) => x.score);
+        let gap =
+          bestBy.length >= 2 ? bestBy[0].score - bestBy.at(-1).score : null;
+        return (
+          (f
+            ? card(
+                tag("近 183 天 · 最佳 VDOT") +
+                  '<div class="grid"><div>' +
+                  sub("VDOT") +
+                  "<strong>" +
+                  f.v.toFixed(2) +
+                  "</strong></div><div>" +
+                  sub("跑力 v4 估計") +
+                  '<strong class="mint">' +
+                  (f.score || "—") +
+                  "</strong></div></div>" +
+                  sub(f.day + " · " + f.km + " km　" + clock(f.sec)) +
+                  ["E", "M", "T", "I", "R"]
+                    .map((k) =>
+                      row(k + "　" + types[k], "<b>" + pace(k) + "</b>"),
+                    )
+                    .join("") +
+                  sub("依氧氣成本估算。v4 為公開表插值，與即時跑力分開。") +
+                  btn("安排週期課表", "go", "plan", "cta"),
+              )
+            : "") +
+          card(
+            head("新增全力實績") +
+              (runs.length
+                ? select(
+                    "fromRun",
+                    "帶入 " + brand() + " 或匯入的活動",
+                    {
+                      "": "自行輸入",
+                      ...Object.fromEntries(
+                        runs.map(([k, x]) => [
+                          k,
+                          x.day + " · " + x.km + " km · " + clock(x.sec),
+                        ]),
+                      ),
+                    },
+                    "",
+                  )
+                : "") +
+              form(
+                "test",
+                field(
+                  "day",
+                  "比賽或測驗日期",
+                  today,
+                  "date",
+                  'required max="' +
+                    today +
+                    '" min="' +
+                    shift(today, -183) +
+                    '"',
+                ) +
+                  field(
+                    "km",
+                    "實際公里數（半馬 21.0975）",
+                    "",
+                    "number",
+                    'min="1.5" max="42.195" step="any" required',
+                  ) +
+                  field(
+                    "time",
+                    "完賽時間",
+                    "",
+                    "text",
+                    'required placeholder="45:00 或 1:58:30"',
+                  ) +
+                  '<label><input style="width:20px;min-height:20px;vertical-align:middle" type="checkbox" required> 確認為全力實績，非目標時間</label>',
+                "",
+                "計算並儲存",
+              ),
+          ) +
+          card(
+            head("多距離分析") +
+              sub(
+                gap === null
+                  ? "加入至少兩個距離的全力成績。"
+                  : gap >= 3
+                    ? "短距離強，建議加強耐力。"
+                    : gap <= -3
+                      ? "耐力強，可補短距離速度。"
+                      : "最長與最短距離的跑力差距低於 3 點。",
+              ) +
+              S.tests
+                .map((x, i) =>
+                  row(
+                    esc(x.km + " km · " + clock(x.sec)) +
+                      sub(x.day + " · v4 " + (rq(x.km, x.sec) || "—")),
+                    btn("移除", "delTest", i, "ghost"),
+                  ),
+                )
+                .join(""),
+          ) +
+          (f
+            ? card(
+                head("等效成績") +
+                  Object.values(targets)
+                    .map((t, i) => row(t, clock(f.races[i])))
+                    .join(""),
+              )
+            : "")
+        );
+      }
+      function cycle() {
+        let c = S.cycle || {
+          dist: "21.0975",
+          start: shift(today, 7 - wd(today)),
+          volume: Math.max(
+            12,
+            Math.round(distance(shift(today, -27), today) / 4) || 20,
+          ),
+          weeks: 12,
+          method: "dan",
+          days: ["1", "2", "4", "6"],
+          longDay: 6,
+        };
+        return (
+          (S.cycle
+            ? card(
+                tag(methods[c.method]) +
+                  "<h2>" +
+                  targets[c.dist] +
+                  "　" +
+                  c.weeks +
+                  " 週</h2>" +
+                  sub(
+                    c.start + " 起 · " + Object.keys(S.slots).length + " 天",
+                  ) +
+                  btn("查看與微調每一天", "go", "library", "cta") +
+                  btn("移除週期課表", "removePlan", "", "ghost"),
+              )
+            : "") +
+          card(
+            head("選擇訓練範本") +
+              tap("跑力與多距離分析", "go", "power") +
+              sub(
+                "參考訓練原則自訂。丹尼爾斯式依序發展反覆、間歇與閾值。漢森式以速度、力量及目標配速搭配較短長跑。基礎完賽以輕鬆跑為主。",
+              ) +
+              form(
+                "cycle",
+                select("method", "訓練方式", methods, c.method) +
+                  select("dist", "賽事", targets, c.dist) +
+                  field("start", "第一週週一", c.start, "date", "required") +
+                  '<div class="grid">' +
+                  field(
+                    "weeks",
+                    "週數",
+                    c.weeks,
+                    "number",
+                    "min=6 max=24 required",
+                  ) +
+                  field(
+                    "volume",
+                    "起始週量 km",
+                    c.volume,
+                    "number",
+                    "min=5 max=180 required",
+                  ) +
+                  "</div>" +
+                  sub(
+                    "起始週量請依近期實際跑量選擇。每四週減量，最後一週長跑日為比賽。每堂總量含熱身收操。",
+                  ) +
+                  '<div class="week">' +
+                  [..."一二三四五六日"]
+                    .map(
+                      (d, i) =>
+                        `<label>${d}<input type="checkbox" name="days" value="${i}" ${c.days.includes(String(i)) ? "checked" : ""}></label>`,
+                    )
+                    .join("") +
+                  "</div>" +
+                  select(
+                    "longDay",
+                    "長跑日",
+                    Object.fromEntries(
+                      [..."一二三四五六日"].map((x, i) => [i, "星期" + x]),
+                    ),
+                    c.longDay,
+                  ),
+                "",
+                "套用到手機行事曆（App 內）",
+              ) +
+              sub(
+                "套用會替換既有週期。手動改課優先，其次為手錶排程，再來是週期和每週安排。",
+              ),
+          )
+        );
+      }
+      function library() {
+        let c = S.cycle;
+        if (!c) return cycle();
+        return card(
+          head(targets[c.dist] + " · " + methods[c.method]) +
+            sub("點任一天可調整，配速依目前最佳實績更新。") +
+            Array.from({ length: c.weeks }, (_, w) => {
+              let days = dates(shift(c.start, w * 7), 7),
+                total = sum(days.map((d) => +session(d)?.km || 0));
+              return `<details class="sep" ${(today >= days[0] && today <= days[6]) || (!w && today < days[0]) ? "open" : ""}><summary>第 ${w + 1} 週 · ${S.slots[days[0]].stage}　${km(total)} km</summary>${days.map((d) => tap("<div>" + sub(d) + " " + details(session(d)) + "</div>", "day", d)).join("")}</details>`;
+            }).join(""),
+        );
+      }
+      function planner(d) {
+        let s = session(d) || { type: "E" };
+        modal(
+          d + " · 微調",
+          form(
+            "adjust",
+            select("type", "課程類別", types, s.type) +
+              field(
+                "km",
+                "總距離 km",
+                s.km || "",
+                "number",
+                'min="0" step="any"',
+              ) +
+              field("work", "分段、時間與提醒", s.work || "") +
+              sub("配速自動取自你的跑力。"),
+            d,
+          ) + (S.override?.[d] ? btn("還原原排程", "undoDay", d) : ""),
+        );
+      }
+      function countShoe(k) {
+        return km(
+          +S.shoe[k].base +
+            sum(
+              Object.entries(S.sources).flatMap(([name, source]) =>
+                Object.entries(source.activities)
+                  .filter(
+                    ([a]) =>
+                      S.assign[name + ":" + a] === k ||
+                      (name === "Garmin" &&
+                        S.assign[a] === k &&
+                        !S.assign[name + ":" + a]),
+                  )
+                  .map(([, r]) => r.km || 0),
+              ),
+            ) +
+            sum(
+              Object.entries(S.manual)
+                .filter(([a]) => S.assign["manual:" + a] === k)
+                .map(([, r]) => r.km || 0),
+            ),
+        );
+      }
+      const shoes = (retired = false) =>
+          Object.keys(S.shoe).filter((k) => retired || !S.shoe[k].retired),
+        shoeKey = (k) => (S.manual[k] ? "manual" : S.brand) + ":" + k;
+      function pickShoe(type) {
+        let a = shoes().filter((k) => countShoe(k) < S.shoe[k].limit);
+        return (
+          a.find((k) => S.shoe[k].use === type) ||
+          a.find((k) => S.shoe[k].use === "通用") ||
+          a[0]
+        );
+      }
+      function editShoe(k) {
+        let r = S.shoe[k] || {};
+        modal(
+          "跑鞋設定",
+          form(
+            "shoe",
+            field(
+              "name",
+              "品牌與鞋款",
+              r.name,
+              "text",
+              "required maxlength=80",
+            ) +
+              select(
+                "use",
+                "主要用途",
+                {
+                  通用: "通用",
+                  E: "輕鬆跑",
+                  L: "LSD 長跑",
+                  M: "節奏 / 馬拉松",
+                  I: "間歇",
+                  R: "反覆",
+                  T: "閾值",
+                  G: "比賽",
+                },
+                r.use,
+              ) +
+              field(
+                "base",
+                "先前累積公里",
+                r.base || 0,
+                "number",
+                "min=0 step=any required",
+              ) +
+              field(
+                "limit",
+                "提醒更換公里",
+                r.limit || 600,
+                "number",
+                "min=1 step=any required",
+              ) +
+              field("note", "使用說明", r.note || ""),
+            k,
+          ) +
+            (k
+              ? btn(r.retired ? "重新啟用" : "退役，保留紀錄", "retire", k)
+              : ""),
+        );
+      }
+      function runRow([k, x]) {
+        let a = S.assign[shoeKey(k)] || S.assign[k],
+          shoe = S.shoe[a];
+        return (
+          '<div class="sep">' +
+          row(
+            "<b>" +
+              esc(x.day) +
+              " · " +
+              km(x.km) +
+              " km</b>" +
+              sub(
+                (S.manual[k] ? x.kind : brand()) +
+                  " · " +
+                  clock(x.sec) +
+                  (x.hr ? " · " + x.hr + " bpm" : ""),
+              ),
+            btn(esc(shoe?.name || "選跑鞋"), "wear", k),
+          ) +
+          (S.manual[k] ? btn("移除手動紀錄", "delRun", k, "ghost") : "") +
+          "</div>"
+        );
+      }
+      function gear() {
+        return (
+          card(
+            head("我的裝備", btn("＋ 新增跑鞋", "shoe", "", "cta")) +
+              sub(
+                "可設定起始里程、用途與更換上限。點活動選鞋，換鞋會重新計算兩雙鞋的公里數。",
+              ) +
+              shoes(true)
+                .map((k) => {
+                  let s = S.shoe[k],
+                    v = countShoe(k);
+                  return (
+                    '<div class="sep">' +
+                    row(
+                      "<b>" +
+                        esc(s.name) +
+                        "</b>" +
+                        sub(
+                          [types[s.use] || s.use, s.note]
+                            .filter(Boolean)
+                            .join(" · "),
+                        ),
+                      btn("編輯", "shoe", k),
+                    ) +
+                    bar(v / s.limit) +
+                    row(
+                      v + " / " + s.limit + " km",
+                      tag(
+                        s.retired
+                          ? "已退役"
+                          : v >= s.limit
+                            ? "建議檢查更換"
+                            : "剩 " + km(s.limit - v) + " km",
+                      ),
+                    ) +
+                    "</div>"
+                  );
+                })
+                .join(""),
+          ) +
+          card(
+            head("活動配鞋", btn("＋ 記錄", "manual", today)) +
+              (allRuns().map(runRow).join("") ||
+                sub("同步手錶或手動新增一筆跑步。")),
+          )
+        );
+      }
+      const ytID = (x) => /^[a-zA-Z0-9_-]{11}$/.test(x || ""),
+        listID = (x) => /^[a-zA-Z0-9_-]{12,110}$/.test(x || "");
+      function ytURL(input) {
+        try {
+          let u = new URL(input);
+          if (
+            [
+              "youtube.com",
+              "www.youtube.com",
+              "m.youtube.com",
+              "music.youtube.com",
+              "youtu.be",
+              "www.youtube-nocookie.com",
+            ].includes(u.hostname) &&
+            ["https:", "http:"].includes(u.protocol)
+          )
+            return u;
+        } catch {}
+      }
+      function videoID(input) {
+        let u = ytURL(input);
+        if (!u) return;
+        let v =
+          u.hostname === "youtu.be"
+            ? u.pathname.slice(1)
+            : u.searchParams.get("v") || u.pathname.split("/")[2];
+        if (ytID(v)) return v;
+      }
+      function link(x) {
+        return x.video
+          ? "https://www.youtube.com/watch?v=" + x.video
+          : "https://www.youtube.com/playlist?list=" + x.list;
+      }
+      const lesson = (k) => S.lessons.find((x) => x.id === k),
+        lessons = (d) => S.lessons.filter((x) => x.date === d),
+        cover = (x) =>
+          x.video
+            ? `<img loading="lazy" alt="" class="thumb" src="https://i.ytimg.com/vi/${x.video}/mqdefault.jpg">`
+            : '<div class="thumb" style="display:grid;place-items:center;background:#204d45;color:var(--m)">▶ 清單</div>';
+      function videoRow(x, edit = false) {
+        return (
+          '<div class="sep">' +
+          row(
+            btn(
+              '<div class="row">' +
+                cover(x) +
+                '<div class="grow">' +
+                esc(x.title) +
+                sub(
+                  [
+                    x.date || "自由觀看",
+                    S.courseDone[x.id] ? "已完成" : x.series,
+                  ]
+                    .filter(Boolean)
+                    .join(" · "),
+                ) +
+                "</div></div>",
+              "play",
+              x.id,
+              "tap",
+            ),
+            edit ? btn("編輯", "editVideo", x.id, "ghost") : "",
+          ) +
+          (edit
+            ? row(
+                btn("↑", "up", x.id) + btn("↓", "down", x.id),
+                x.list
+                  ? btn("展開並排課", "expand", x.id)
+                  : btn(x.date ? "改日期" : "排日期", "editVideo", x.id),
+              )
+            : "") +
+          "</div>"
+        );
+      }
+      let editMode = false;
+      function video() {
+        let count = S.lessons.filter((x) => S.courseDone[x.id]).length;
+        return (
+          card(
+            head("我的課程", tag(count + " / " + S.lessons.length + " 完成")) +
+              bar(count / Math.max(S.lessons.length, 1)) +
+              '<div class="grid">' +
+              btn("＋ 匯入播放清單", "playlist", "", "cta") +
+              btn("＋ 單支影片", "editVideo") +
+              btn("匯出課程", "export") +
+              btn("匯入課程檔", "file", "course") +
+              "</div>" +
+              sub(
+                "不排日期也能看。可將 JSON 分享到 iPhone 或 Android，檔案包含不公開連結。",
+              ),
+          ) +
+          card(
+            head("影片庫", btn(editMode ? "完成" : "排序與編輯", "order")) +
+              S.lessons.map((x) => videoRow(x, editMode)).join("") +
+              (S.lessons.some((x) => x.list)
+                ? sub(
+                    "未展開的清單可直接播放。欲逐堂排課，點「排序與編輯」再展開清單。",
+                  )
+                : ""),
+          )
+        );
+      }
+      function player() {
+        let x = lesson(selected);
+        if (!x) return video();
+        let url =
+          "https://www.youtube.com/embed/" +
+          (x.video ? x.video + "?" : "videoseries?list=" + x.list + "&") +
+          "playsinline=1&rel=0";
+        let i = S.lessons.indexOf(x);
+        return (
+          card(
+            `<iframe class="cover" title="YouTube" src="${url}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>` +
+              head(esc(x.title)) +
+              sub(
+                [x.series, x.date || "自由觀看", x.note]
+                  .filter(Boolean)
+                  .join(" · "),
+              ) +
+              btn("在 YouTube 開啟 ↗", "url", link(x), "wide cta") +
+              row(
+                btn(S.courseDone[x.id] ? "取消完成" : "標為完成", "done", x.id),
+                btn("編輯與排課", "editVideo", x.id),
+              ) +
+              sub(
+                "能否背景播放或使用子母畫面依 YouTube、裝置與帳號而定。影片無法嵌入時，請開啟 YouTube。",
+              ),
+          ) +
+          card(
+            head("接著看") +
+              (S.lessons
+                .slice(i + 1, i + 4)
+                .map((y) => videoRow(y))
+                .join("") || tap("回到影片庫", "go", "video")),
+          )
+        );
+      }
+      function editVideo(k, d) {
+        let x = lesson(k) || {};
+        modal(
+          k ? "編輯影片" : "加入影片",
+          form(
+            "lesson",
+            field("title", "名稱", x.title, "text", "required maxlength=140") +
+              field("series", "系列", x.series) +
+              field(
+                "url",
+                "YouTube 網址",
+                k ? link(x) : "",
+                "url",
+                "required",
+              ) +
+              field("date", "排課日期（可留空）", d || x.date || "", "date") +
+              field("note", "備註", x.note),
+            k,
+          ) + (k ? btn("移除課程", "delLesson", k) : ""),
+        );
+      }
+      function playlistBox(x) {
+        modal(
+          "匯入播放清單",
+          form(
+            "list",
+            field("url", "清單網址", x ? link(x) : "", "url", "required") +
+              field(
+                "title",
+                "系列名稱",
+                x?.title || "我的訓練",
+                "text",
+                "required",
+              ) +
+              field(
+                "start",
+                "首堂日期（留空不排課）",
+                x?.date || today,
+                "date",
+              ) +
+              field(
+                "gap",
+                "每隔幾天一堂",
+                2,
+                "number",
+                "min=1 max=60 required",
+              ) +
+              field("key", "YouTube Data API 金鑰（選填）", "", "password") +
+              sub(
+                "未填金鑰會嘗試 YouTube 公開摘要，最多列出最近 15 支，順序可能不同。完整清單與原順序請使用金鑰。若無法讀取，將保留整份播放連結。",
+              ),
+            x?.id || "",
+            "匯入並排課",
+          ),
+        );
+      }
+      async function importList(
+        list,
+        start,
+        gap,
+        title,
+        auto = false,
+        key = "",
+      ) {
+        if (!listID(list)) throw Error("請確認播放清單網址");
+        let videos = [],
+          limited = false;
+        try {
+          if (key) {
+            let token;
+            do {
+              let r = JSON.parse(
+                await request(
+                  "https://www.googleapis.com/youtube/v3/playlistItems?" +
+                    new URLSearchParams({
+                      part: "snippet",
+                      playlistId: list,
+                      maxResults: 50,
+                      key,
+                      ...(token ? { pageToken: token } : {}),
+                    }),
+                ),
+              );
+              for (let { snippet: s } of r.items)
+                if (
+                  ytID(s.resourceId?.videoId) &&
+                  !["Deleted video", "Private video"].includes(s.title)
+                )
+                  videos.push({ title: s.title, video: s.resourceId.videoId });
+              token = r.nextPageToken;
+            } while (token && videos.length < 1000);
+          } else {
+            let xml = await request(
+                "https://www.youtube.com/feeds/videos.xml?playlist_id=" + list,
+              ),
+              doc = new DOMParser().parseFromString(xml, "application/xml");
+            for (let e of doc.getElementsByTagNameNS("*", "entry")) {
+              let video = e.getElementsByTagNameNS("*", "videoId")[0]
+                  ?.textContent,
+                title = e.getElementsByTagNameNS("*", "title")[0]?.textContent;
+              if (ytID(video) && title) videos.push({ video, title });
+            }
+            limited = true;
+          }
+        } catch {}
+        let existing = S.lessons.find((x) => x.list === list);
+        if (auto && !existing) return;
+        if (!videos.length) {
+          if (!existing) S.lessons.push({ id: id(), list, title, date: start });
+          save();
+          if (!auto) {
+            go("video");
+            toast("未讀到單支影片，已保留清單，可直接播放或填入金鑰再展開。");
+          }
+          return;
+        }
+        let prior = new Set(
+            S.lessons.filter((x) => x.source === list).map((x) => x.video),
+          ),
+          i = 0;
+        for (let v of videos)
+          if (!prior.has(v.video)) {
+            S.lessons.push({
+              ...v,
+              series: title,
+              date: start ? shift(start, i * gap) : "",
+              id: id(),
+              source: list,
+            });
+            i++;
+          }
+        if (!limited && existing)
+          S.lessons = S.lessons.filter((x) => x.id !== existing.id);
+        if (existing && limited)
+          existing.title = title.replace(/ · 完整清單$/, "") + " · 完整清單";
+        save();
+        if (!auto) {
+          go("video");
+          toast(
+            "新增 " +
+              i +
+              " 堂課" +
+              (limited ? " · 公開摘要，已保留完整播放清單" : ""),
+          );
+        } else if (!dlg.open && ["home", "video"].includes(view)) draw();
+      }
+      function exportCourse() {
+        let items = S.lessons.map((x, i) => ({
+          order: i,
+          title: x.title,
+          series: x.series || "",
+          url: link(x),
+          date: x.date || "",
+          note: x.note || "",
+        }));
+        send("export", {
+          text: JSON.stringify(
+            { format: "VitaDay.Courses", version: 1, items },
+            null,
+            2,
+          ),
+        });
+      }
+      function importCourse(raw) {
+        let items = Array.isArray(raw)
+          ? raw
+          : raw.format === "VitaDay.Courses" && raw.version === 1
+            ? raw.items
+            : null;
+        if (!Array.isArray(items) || items.length > 2500)
+          throw Error("不支援的課程格式");
+        let list = [];
+        for (let x of items) {
+          let video = videoID(x.url),
+            l = ytURL(x.url)?.searchParams.get("list"),
+            date =
+              typeof x.date === "number"
+                ? ymd(new Date((978307200 + x.date) * 1000))
+                : x.date || "";
+          if (
+            (!video && !listID(l)) ||
+            !x.title ||
+            (date &&
+              (!/^\d{4}-\d\d-\d\d$/.test(date) || shift(date, 0) !== date))
+          )
+            throw Error("請確認影片連結、名稱及日期");
+          let v = {
+            id: id(),
+            title: String(x.title),
+            series: String(x.series || ""),
+            date,
+            note: String(x.note || ""),
+            ...(video ? { video } : { list: l }),
+          };
+          if (
+            !S.lessons.some(
+              (y) =>
+                link(y) === link(v) && y.date === date && y.title === v.title,
+            )
+          )
+            list.push(v);
+        }
+        S.lessons.push(...list);
+        save();
+        go("video");
+        toast("已加入 " + list.length + " 堂課");
+      }
+      const man = `<svg class="robot" viewBox="0 0 100 113" aria-label="跑步助理"><ellipse cx="50" cy="105" rx="31" ry="4" fill="#051c1e" opacity=".42"/><g stroke-linecap="round" fill="none" stroke-width="10"><path class="leg back" d="M44 68L32 80 19 75" stroke="#89c6b3"/><path class="leg" d="M52 68L68 78 70 94h7" stroke="#f6fffd"/><path d="M32 52L20 64 11 55M64 52L75 61 86 50" stroke="#eafff9"/></g><rect x="30" y="46" width="37" height="26" rx="10" fill="#48f1ab"/><path d="M39 51L49 64 57 52" stroke="#104544" stroke-width="5" fill="none"/><rect x="18" y="8" width="64" height="43" rx="20" fill="#e8fcf5"/><rect x="23" y="17" width="54" height="28" rx="13" fill="#10292f"/><g class="eyes" fill="#73ffbb"><rect x="40" y="25" width="6" height="12" rx="3"/><rect x="60" y="25" width="6" height="12" rx="3"/></g><path d="M16 19Q31 10 82 15L92 9" stroke="#ff905e" stroke-width="8" fill="none" stroke-linecap="round"/></svg>`;
+      const quotes = [
+        ["人沒有極限。", "基普喬格 · INEOS 1:59"],
+        [
+          "讓自己有機會，把結果決定在自己的腳步裡。",
+          "大迫傑 · 酒井醫療訪談意譯",
+        ],
+        [
+          "對鏡誠實面對自己，從改變思考開始。",
+          "大衛・哥金斯 · Rich Roll 訪談意譯",
+        ],
+        [
+          "把注意力放在每天的系統，讓習慣承接目標。",
+          "詹姆斯・克利爾 · 原子習慣意譯",
+        ],
+        ["把眼前的挫折當成下一次學習的機會。", "卡蘿・杜維克 · 成長心態意譯"],
+      ];
+      function info() {
+        let s = session(today),
+          a = sleep(today),
+          b = mean(dates(shift(today, -7), 7).map(sleep).filter(Boolean)),
+          p = pickShoe(s.type),
+          old = shoes().find((k) => countShoe(k) >= S.shoe[k].limit),
+          q = quotes[Math.floor(Date.parse(today) / 864e5) % quotes.length];
+        let sleepTip =
+          a && b
+            ? "昨晚睡了 " +
+              duration(a) +
+              "，比過去一週平均" +
+              (a >= b ? "多" : "少") +
+              Math.round(Math.abs(a - b)) +
+              " 分鐘。"
+            : a
+              ? "昨晚睡了 " + duration(a) + "。"
+              : "尚無昨晚睡眠，連結手錶後可比較一週趨勢。";
+        return [
+          tired()
+            ? tired() + "，今天先恢復，暫緩強度課。"
+            : perDay(today).length
+              ? "今天已跑 " + dayRuns(today) + " 公里，記得選擇跑鞋。"
+              : s.type === "-"
+                ? s.work || "今天休息，讓身體恢復。"
+                : "今天安排 " +
+                  caption(s) +
+                  "。" +
+                  (p ? " 建議穿 " + S.shoe[p].name + "。" : ""),
+          sleepTip,
+          old
+            ? S.shoe[old].name +
+              " 已達 " +
+              countShoe(old) +
+              " km，檢查鞋底和緩震狀況。"
+            : p
+              ? "今天可以穿 " +
+                S.shoe[p].name +
+                "，距離提醒上限還有 " +
+                km(S.shoe[p].limit - countShoe(p)) +
+                " 公里。"
+              : "新增跑鞋後，我會幫你追蹤每雙鞋的更換時間。",
+          q[0] + " — " + q[1],
+        ];
+      }
+      const waterTotal = () => (ios ? N.water || 0 : S.water[today] || 0),
+        boostDone = () =>
+          ios ? N.boost : (S.boost?.[today] || []).length >= 3;
+      function xp() {
+        let checks = [!!dayRuns(today) || !!S.workDone?.[today]];
+        if (S.features.water)
+          checks.push(waterTotal() >= (ios ? N.waterGoal : S.waterGoal));
+        if (S.features.boost) checks.push(!!boostDone());
+        if (S.features.supp)
+          checks.push(
+            ios
+              ? !!N.supp
+              : S.subs.length > 0 && S.subs.every((x) => x.day === today),
+          );
+        let amount = Math.round(
+          (100 * checks.filter(Boolean).length) / checks.length,
+        );
+        if (amount !== S.xp[today]) {
+          S.xp[today] = amount;
+          save();
+        }
+        return sum(Object.values(S.xp));
+      }
+      function home() {
+        let t = session(today),
+          w = week(today),
+          level = xp(),
+          h = health(today),
+          weekly = distance(w[0], w[6]),
+          tips = info();
+        return (
+          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　/　LV ${1 + Math.floor(level / 500)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${man}</div>${row("<p>" + esc(tips[tipIndex % tips.length]) + "</p>", btn("換句話", "tip", "", "ghost"))}${bar((level % 500) / 500)}${row(sub("今日 +" + S.xp[today] + " XP　·　距升級 " + (500 - (level % 500))), btn("今日安排 →", "day", today, "cta"))}</section>` +
+          card(
+            head("本週訓練", tag(weekly + " km")) +
+              '<div class="week">' +
+              w
+                .map((d, i) =>
+                  btn(
+                    "<small>" +
+                      "一二三四五六日"[i] +
+                      "</small>" +
+                      Number(d.slice(-2)) +
+                      "<small>" +
+                      (lessons(d).length
+                        ? '<span class="vid">▶</span>'
+                        : dayRuns(d)
+                          ? km(dayRuns(d)) + "K"
+                          : session(d)?.type || "·") +
+                      "</small>",
+                    "day",
+                    d,
+                    (d === today ? "cur " : "") +
+                      (lessons(d).length || dayRuns(d) ? "has" : ""),
+                  ),
+                )
+                .join("") +
+              "</div>" +
+              sub("▶ 已排影片　·　點日期查看訓練與配鞋") +
+              lessons(today)
+                .map((x) => videoRow(x))
+                .join(""),
+          ) +
+          '<div class="grid">' +
+          btn(
+            sub("跑力 · VDOT") +
+              "<strong>" +
+              (current()?.v || "—") +
+              "</strong>" +
+              sub("實績與配速 →"),
+            "go",
+            "power",
+            "tile",
+          ) +
+          btn(
+            sub(brand() + " · 昨晚睡眠") +
+              '<strong style="font-size:22px">' +
+              duration(sleep(today)) +
+              "</strong>" +
+              sub(h.score ? "分數 " + h.score : "查看睡眠趨勢 →"),
+            "go",
+            "record",
+            "tile",
+          ) +
+          "</div>" +
+          card(
+            head("今天的進度", btn("顯示設定", "go", "me", "ghost")) +
+              tap("運動與裝備 · " + dayRuns(today) + " km", "day", today) +
+              (S.features.water
+                ? tap(
+                    "飲水 · " +
+                      waterTotal() +
+                      " / " +
+                      (ios ? N.waterGoal : S.waterGoal) +
+                      " ml",
+                    "tool",
+                    "water",
+                  )
+                : "") +
+              (S.features.supp
+                ? tap(
+                    "保健品 · " +
+                      (ios
+                        ? N.supp
+                          ? "完成"
+                          : "查看今日"
+                        : S.subs.filter((x) => x.day === today).length +
+                          " / " +
+                          S.subs.length),
+                    "tool",
+                    "supp",
+                  )
+                : "") +
+              (S.features.boost
+                ? tap(
+                    "升級加成 · " + (boostDone() ? "完成" : "今日任務"),
+                    "tool",
+                    "boost",
+                  )
+                : "") +
+              tap(
+                "賽事倒數" +
+                  (nextRace()
+                    ? " · " +
+                      esc(nextRace().name) +
+                      " " +
+                      Math.round(
+                        (Date.parse(nextRace().day) - Date.parse(today)) /
+                          864e5,
+                      ) +
+                      " 天"
+                    : ""),
+                "tool",
+                "race",
+              ),
+          )
+        );
+      }
+      function chart() {
+        let ds = dates(shift(today, 1 - period), period),
+          values = ds.map((d) =>
+            metric === "km"
+              ? dayRuns(d)
+              : metric === "sleep"
+                ? sleep(d)
+                : health(d)[metric],
+          ),
+          actual = values.filter((x) => x != null);
+        let max = Math.max(1, ...actual) * 1.08,
+          lo = metric === "km" ? 0 : Math.max(0, Math.min(...actual) - 30),
+          width = 298 / (period - 1);
+        let line = values
+          .map((v, i) =>
+            v == null
+              ? ""
+              : (i && values[i - 1] != null ? "L" : "M") +
+                (10 + i * width) +
+                " " +
+                (86 - (74 * (v - lo)) / (max - lo)),
+          )
+          .join(" ");
+        return card(
+          head(
+            brand() + " 趨勢",
+            btn(period === 7 ? "看 28 天" : "看 7 天", "period", "", "ghost"),
+          ) +
+            '<div class="scroll">' +
+            Object.entries({
+              sleep: "睡眠",
+              km: "跑量",
+              hrv: "HRV",
+              score: "睡眠分數",
+              rhr: "靜息心率",
+              steps: "步數",
+            })
+              .map(([k, t]) => btn(t, "metric", k, metric === k ? "cta" : ""))
+              .join("") +
+            "</div>" +
+            (!actual.length
+              ? sub("這段期間沒有資料。")
+              : row(
+                  "<b>" +
+                    (metric === "sleep"
+                      ? duration(mean(actual))
+                      : km(mean(actual)) +
+                        (metric === "km"
+                          ? " km"
+                          : metric === "hrv"
+                            ? " ms"
+                            : metric === "rhr"
+                              ? " bpm"
+                              : "")) +
+                    "</b>",
+                  sub("平均 · " + actual.length + " 天"),
+                ) +
+                `<svg class="chart" viewBox="0 0 318 96" preserveAspectRatio="none"><path d="M0 12H318M0 49H318M0 86H318" stroke="#34494c" stroke-dasharray="3 4"/><path d="${line}" stroke="#83f6c8" stroke-width="2" fill="none"/>${values.map((v, i) => (v == null ? "" : `<circle cx="${10 + i * width}" cy="${86 - (74 * (v - lo)) / (max - lo)}" r="3" fill="#ffa975"><title>${ds[i]} · ${v}</title></circle>`)).join("")}</svg>` +
+                row(sub(ds[0]), sub(today))),
+        );
+      }
+      let month = "";
+      function record() {
+        let m = month || today.slice(0, 7),
+          a = m + "-01",
+          end = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 0))
+            .toISOString()
+            .slice(0, 10),
+          w = week(dateFocus);
+        return (
+          card(
+            head("運動月曆", btn(brand(), "go", "watch", "ghost")) +
+              row(
+                btn("‹", "month", -1),
+                btn(m.replace("-", " / "), "month", 0, "ghost") +
+                  btn("›", "month", 1),
+              ) +
+              '<div class="week">' +
+              [..."一二三四五六日"].map((x) => sub(x)).join("") +
+              "<i></i>".repeat(wd(a)) +
+              dates(a, +end.slice(-2))
+                .map((d) => {
+                  let v = dayRuns(d);
+                  return btn(
+                    +d.slice(-2) +
+                      sub(
+                        v
+                          ? v + "K"
+                          : lessons(d).length
+                            ? "▶"
+                            : session(d)?.type || " ",
+                      ),
+                    "focus",
+                    d,
+                    d === dateFocus ? "cur" : v ? "has" : "",
+                  );
+                })
+                .join("") +
+              "</div>" +
+              row(
+                "週跑量　<b>" + distance(w[0], w[6]) + "K</b>",
+                "月跑量　<b>" + distance(a, end) + "K</b>",
+              ) +
+              tap(
+                dateFocus + "　" + duration(sleep(dateFocus)) + " 睡眠",
+                "day",
+                dateFocus,
+              ),
+          ) +
+          chart() +
+          card(
+            head("近期活動", btn("手動新增", "manual", today)) +
+              allRuns().slice(0, 20).map(runRow).join("") +
+              tap("連結手錶或匯入 TCX", "go", "watch"),
+          )
+        );
+      }
+      function dayView() {
+        let d = dateFocus,
+          h = health(d),
+          t = session(d);
+        return (
+          card(
+            head(d, btn("改課", "adjust", d)) +
+              details(t) +
+              (d === today && tired() ? sub("建議先休息。" + tired()) : "") +
+              (t && d <= today
+                ? btn(
+                    S.workDone?.[d] ? "取消完成" : "標記已完成",
+                    "workDone",
+                    d,
+                  )
+                : "") +
+              lessons(d)
+                .map((x) => videoRow(x))
+                .join("") +
+              btn("＋ 安排影片", "assignVideo", d),
+          ) +
+          card(
+            head(brand() + " · 當日資料", btn("＋ 補登", "manual", d)) +
+              row("睡眠", duration(sleep(d))) +
+              Object.entries({
+                score: "睡眠分數",
+                hrv: "HRV (ms)",
+                rhr: "靜息心率",
+                steps: "步數",
+                recovery: "恢復 (%)",
+                rest: "剩餘恢復時間 (h)",
+                deep: "深睡 (分)",
+                rem: "REM (分)",
+                stress: "壓力",
+              })
+                .filter(([k]) => h[k] != null)
+                .map(([k, t]) => row(t, esc(h[k])))
+                .join("") +
+              perDay(d).map(runRow).join("") +
+              tap("跑鞋與累積里程", "go", "gear"),
+          )
+        );
+      }
+      function manual(d) {
+        let h = S.days[d] || {};
+        modal(
+          "補登活動與恢復",
+          form(
+            "manual",
+            field("day", "日期", d, "date", 'required max="' + today + '"') +
+              field(
+                "km",
+                "新增跑步公里數（可留空）",
+                "",
+                "number",
+                "min=0 max=300 step=any",
+              ) +
+              field("time", "跑步時間", "", "text", 'placeholder="45:00"') +
+              select(
+                "shoe",
+                "跑鞋",
+                {
+                  "": "未指定",
+                  ...Object.fromEntries(
+                    shoes().map((k) => [k, S.shoe[k].name]),
+                  ),
+                },
+                pickShoe(session(d)?.type),
+              ) +
+              field("sleep", "睡眠分鐘", h.sleep, "number", "min=0 max=1440") +
+              field(
+                "rest",
+                "手錶剩餘恢復時間（小時）",
+                h.rest,
+                "number",
+                "min=0 max=240",
+              ) +
+              field(
+                "recovery",
+                "恢復程度 %",
+                h.recovery,
+                "number",
+                "min=0 max=100",
+              ),
+          ),
+        );
+      }
+      function train() {
+        let f = current();
+        return (
+          card(
+            head("跑力與備賽", tag(f ? "VDOT " + f.v : "加入成績")) +
+              tap("跑力計算與訓練配速", "go", "power") +
+              tap("備賽安排與多距離分析", "go", "plan") +
+              (S.cycle
+                ? tap(
+                    "我的週期課表 · " + S.cycle.weeks + " 週",
+                    "go",
+                    "library",
+                  )
+                : "") +
+              tap("每週固定安排", "weekly") +
+              tap("賽事倒數", "tool", "race"),
+          ) +
+          card(
+            head("訓練工具") +
+              tap("跑鞋裝備 · " + shoes().length + " 雙", "go", "gear") +
+              tap("影片跟練 · " + S.lessons.length + " 堂", "go", "video") +
+              tap(brand() + " · 手錶資料", "go", "watch") +
+              btn(
+                S.unwell === today ? "取消今日不適" : "今天身體不適，優先休息",
+                "feel",
+              ),
+          ) +
+          card(
+            head("未來 7 天") +
+              dates(today, 7)
+                .map((d) =>
+                  tap(
+                    "<div>" + sub(d) + details(session(d)) + "</div>",
+                    "day",
+                    d,
+                  ),
+                )
+                .join(""),
+          )
+        );
+      }
+      const toolName = { water: "飲水", supp: "保健品", boost: "升級加成" };
+      function me() {
+        return (
+          card(
+            head("偏好設定") +
+              tap(brand() + " · 手錶與健康資料", "go", "watch") +
+              Object.entries(toolName)
+                .map(([k, v]) =>
+                  row(
+                    v,
+                    btn(
+                      S.features[k] ? "顯示中 ✓" : "已隱藏",
+                      "toggle",
+                      k,
+                      S.features[k] ? "cta" : "",
+                    ),
+                  ),
+                )
+                .join("") +
+              sub("停用後保留紀錄，當日經驗值由運動和啟用項目平均分攤。"),
+          ) +
+          card(
+            head("本機工具") +
+              tap("身體紀錄", "tool", "body") +
+              tap("賽事倒數", "tool", "race") +
+              (ios
+                ? tap("提醒、報告與原有資料備份", "native", "settings") +
+                  (S.brand === "COROS" && S.features.supp && S.features.water
+                    ? tap("歷史明細", "native", "history")
+                    : "") +
+                  (S.brand === "COROS"
+                    ? tap("跑量與每週目標", "native", "mileage")
+                    : "")
+                : "") +
+              tap("匯出課程 · iOS / Android", "export") +
+              tap("匯入課程", "file", "course") +
+              sub(
+                "VitaDay · 1.19 (21)　資料保存在本機。播放、手錶授權和同步需要網路。",
+              ),
+          )
+        );
+      }
+      function nextRace() {
+        return (ios ? N.races : S.races)
+          ?.filter((x) => x.day >= today)
+          .sort((a, b) => a.day.localeCompare(b.day))[0];
+      }
+      function other() {
+        if (view === "water")
+          return card(
+            head("今日累計", tag(waterTotal() + " ml")) +
+              bar(waterTotal() / S.waterGoal) +
+              form(
+                "water",
+                field(
+                  "ml",
+                  "新增 ml",
+                  250,
+                  "number",
+                  "min=1 max=5000 required",
+                ) +
+                  field(
+                    "goal",
+                    "每日目標",
+                    S.waterGoal,
+                    "number",
+                    "min=1 max=20000 required",
+                  ),
+              ) +
+              btn("撤銷上次飲水", "unwater"),
+          );
+        if (view === "supp")
+          return card(
+            head("今日清單") +
+              S.subs
+                .map((x, i) =>
+                  row(
+                    btn(
+                      (x.day === today ? "✓ " : "○ ") + esc(x.name),
+                      "supp",
+                      i,
+                    ),
+                    btn("移除", "delSupp", i, "ghost"),
+                  ),
+                )
+                .join("") +
+              form(
+                "supp",
+                field("name", "保健品與份量", "", "text", "required"),
+              ),
+          );
+        if (view === "boost") {
+          let tasks = [
+            "散步或伸展 5 分鐘",
+            "吃飯時放下手機",
+            "整理下一次跑步裝備",
+            "寫下一件今天做得好的事",
+            "睡前提早放下螢幕",
+            "練習放鬆肩膀",
+            "找一位朋友聊聊近況",
+          ];
+          return card(
+            row(head("今日健康任務"), man) +
+              sub(
+                "完成 3 項獲得今天的升級加成。累計 " +
+                  Object.values(S.boost || {}).filter((a) => a.length >= 3)
+                    .length +
+                  " 天。",
+              ) +
+              [0, 1, 2]
+                .map((i) =>
+                  btn(
+                    (S.boost?.[today]?.includes(i) ? "✓ " : "○ ") +
+                      tasks[
+                        (Math.floor(Date.parse(today) / 864e5) + i * 2) % 7
+                      ],
+                    "task",
+                    i,
+                  ),
+                )
+                .join(""),
+          );
+        }
+        let isRace = view === "race";
+        return card(
+          form(
+            view,
+            field("day", "日期", today, "date", "required") +
+              field(
+                "name",
+                isRace ? "賽事、組別與目標" : "體重、身體數值與備註",
+                "",
+                "text",
+                "required",
+              ),
+          ) +
+            (isRace ? S.races : S.body)
+              .map((x, i) =>
+                row(esc(x.day + " " + x.name), btn("移除", "delEntry", i)),
+              )
+              .join(""),
+        );
+      }
+      function draw() {
+        let tabs = ["home", "record", "train", "video", "me"],
+          active = tabs.includes(view)
+            ? view
+            : view === "play"
+              ? "video"
+              : ["day", "body"].includes(view)
+                ? "record"
+                : "train";
+        let title = tabs.includes(view)
+          ? '<div><div class="bar">VITADAY　/　' +
+            today.replaceAll("-", ".") +
+            "</div><h1>" +
+            names[view] +
+            "</h1></div>"
+          : btn("‹ 返回", "back", "", "ghost") + "<h2>" + names[view] + "</h2>";
+        let fn =
+          {
+            home,
+            record,
+            train,
+            video,
+            me,
+            power,
+            plan: cycle,
+            gear,
+            day: dayView,
+            play: player,
+            watch,
+            library,
+          }[view] || other;
+        page.innerHTML =
+          "<header>" +
+          title +
+          (tabs.includes(view)
+            ? btn(esc(busy || brand()) + " ›", "go", "watch")
+            : "<i></i>") +
+          '</header><div class="stack">' +
+          fn() +
+          "</div>";
+        $("#nav").innerHTML = tabs
+          .map((k, i) =>
+            btn(ico(i) + names[k], "tab", k, active === k ? "on" : ""),
+          )
+          .join("");
+      }
+      function commit(to) {
+        closeBox();
+        save();
+        if (to) go(to);
+        else draw();
+      }
+      function reset() {
+        dateFocus = today;
+        month = "";
+        tipIndex = 0;
+      }
+      function act(k, v) {
+        switch (k) {
+          case "close":
+            closeBox();
+            return;
+          case "back":
+            return back();
+          case "go":
+            return go(v);
+          case "tab":
+            backstack = [];
+            if (v === "home") reset();
+            return go(v, false);
+          case "tool":
+            if (ios) return send("native", { name: v });
+            return go(v);
+          case "native":
+            return send("native", { name: v });
+          case "url":
+            return send("open", { url: v });
+          case "brand":
+            if (!busy) setBrand(v);
+            return;
+          case "sync":
+            return syncWatch();
+          case "unlink":
+            if (busy) return;
+            secret(S.brand === "Garmin" ? "garmin" : "coros", "").catch((e) =>
+              toast(e.message),
+            );
+            if (S.brand === "Garmin") S.linked = false;
+            else S.cdate = null;
+            break;
+          case "file":
+            return send("file", { mode: v });
+          case "export":
+            return exportCourse();
+          case "tip":
+            tipIndex++;
+            draw();
+            return;
+          case "metric":
+            metric = v;
+            draw();
+            return;
+          case "period":
+            period = period === 7 ? 28 : 7;
+            draw();
+            return;
+          case "focus":
+          case "day":
+            dateFocus = v;
+            if (k === "focus") month = v.slice(0, 7);
+            return go("day");
+          case "month": {
+            let [y, m] = (month || today.slice(0, 7)).split("-").map(Number);
+            dateFocus = +v ? ymd(new Date(y, m - 1 + +v, 1)) : today;
+            month = dateFocus.slice(0, 7);
+            draw();
+            return;
+          }
+          case "adjust":
+            return planner(v);
+          case "undoDay":
+            delete S.override[v];
+            break;
+          case "manual":
+            return manual(v);
+          case "feel":
+            S.unwell = S.unwell === today ? "" : today;
+            break;
+          case "workDone":
+            S.workDone ??= {};
+            S.workDone[v] = !S.workDone[v];
+            break;
+          case "weekly":
+            return modal(
+              "每週固定安排",
+              form(
+                "weekly",
+                [..."一二三四五六日"]
+                  .map((d, i) =>
+                    field(
+                      "w" + i,
+                      "星期" + d,
+                      S.weekly[i] ?? N.weekly?.[i] ?? "",
+                    ),
+                  )
+                  .join("") +
+                  sub("留白可套用自動安排，輸入「休息日」則保留休息。"),
+              ),
+            );
+          case "shoe":
+            return editShoe(v);
+          case "wear":
+            return modal(
+              "這次穿哪一雙？",
+              shoes()
+                .map((x) =>
+                  btn(esc(S.shoe[x].name), "wearIt", JSON.stringify([v, x])),
+                )
+                .join("") + btn("取消指定", "wearIt", JSON.stringify([v, ""])),
+            );
+          case "wearIt": {
+            let [a, b] = JSON.parse(v);
+            S.assign[shoeKey(a)] = b;
+            delete S.assign[a];
+            break;
+          }
+          case "retire":
+            S.shoe[v].retired = !S.shoe[v].retired;
+            break;
+          case "delRun":
+          case "delLesson":
+          case "removePlan":
+          case "delTest":
+          case "delEntry":
+          case "delSupp":
+            return modal(
+              "確認移除？",
+              sub("移除後無法復原。") +
+                btn("確認移除", "confirm", JSON.stringify([k, v]), "wide"),
+            );
+          case "confirm": {
+            let [a, b] = JSON.parse(v);
+            if (a === "delRun") delete S.manual[b];
+            if (a === "delLesson") {
+              S.lessons = S.lessons.filter((x) => x.id !== b);
+              if (view === "play") view = "video";
+            }
+            if (a === "removePlan") {
+              S.cycle = null;
+              S.slots = {};
+            }
+            if (a === "delTest") S.tests.splice(+b, 1);
+            if (a === "delSupp") S.subs.splice(+b, 1);
+            if (a === "delEntry")
+              (view === "body" ? S.body : S.races).splice(+b, 1);
+            break;
+          }
+          case "play":
+            selected = v;
+            return go("play");
+          case "done":
+            if (S.courseDone[v]) delete S.courseDone[v];
+            else S.courseDone[v] = today;
+            save();
+            return go("video");
+          case "order":
+            editMode = !editMode;
+            break;
+          case "up":
+          case "down": {
+            let i = S.lessons.findIndex((x) => x.id === v),
+              j = i + (k === "up" ? -1 : 1);
+            if (i >= 0 && j >= 0 && j < S.lessons.length)
+              [S.lessons[i], S.lessons[j]] = [S.lessons[j], S.lessons[i]];
+            break;
+          }
+          case "editVideo":
+            return editVideo(v);
+          case "assignVideo":
+            return modal(
+              "安排在 " + v,
+              btn("加入新影片", "schedule", "") +
+                S.lessons
+                  .map((x) => btn(esc(x.title), "schedule", x.id))
+                  .join(""),
+            );
+          case "schedule":
+            return editVideo(v, dateFocus);
+          case "expand":
+            return playlistBox(lesson(v));
+          case "playlist":
+            return playlistBox();
+          case "toggle":
+            S.features[v] = !S.features[v];
+            send("features", { ...S.features });
+            break;
+          case "supp":
+            S.subs[+v].day = S.subs[+v].day === today ? "" : today;
+            break;
+          case "task": {
+            S.boost ??= {};
+            let a = (S.boost[today] ??= []);
+            if (a.includes(+v)) a.splice(a.indexOf(+v), 1);
+            else a.push(+v);
+            break;
+          }
+          case "unwater":
+            if (S.lastDrink?.day === today) {
+              S.water[today] = Math.max(0, waterTotal() - S.lastDrink.ml);
+              S.lastDrink = null;
+            }
+            break;
+        }
+        commit();
+      }
+      function timeSec(s) {
+        if (
+          !/^(?:\d{1,2}:)?\d{1,3}:[0-5]\d$/.test(s) ||
+          (s.split(":").length === 3 && +s.split(":")[1] >= 60)
+        )
+          throw Error("請使用 分:秒 或 時:分:秒");
+        return seconds(s);
+      }
+      async function processForm(f) {
+        let formData = new FormData(f),
+          b = Object.fromEntries(formData),
+          k = f.dataset.form,
+          v = f.dataset.v;
+        if (k === "test") {
+          let r = { day: b.day, km: +b.km, sec: timeSec(b.time) };
+          formula(r.km, r.sec);
+          if (
+            !S.tests.some(
+              (x) => x.day === r.day && x.km === r.km && x.sec === r.sec,
+            )
+          )
+            S.tests.unshift(r);
+          window.scrollTo(0, 0);
+        } else if (k === "cycle") {
+          b.days = formData.getAll("days");
+          if (wd(b.start) !== 0) throw Error("請選擇星期一作為起始日");
+          let plan = buildCycle(b);
+          S.cycle = b;
+          S.slots = plan;
+          return commit("library");
+        } else if (k === "adjust") {
+          S.override ??= {};
+          S.override[v] = {
+            ...b,
+            km: b.type === "-" ? 0 : +b.km,
+            dist: S.cycle?.dist,
+          };
+        } else if (k === "weekly") {
+          S.weekly = Array.from({ length: 7 }, (_, i) => b["w" + i] || "休息");
+        } else if (k === "manual") {
+          if (+b.km > 0) {
+            let a = id();
+            S.manual[a] = {
+              day: b.day,
+              km: +b.km,
+              sec: b.time ? timeSec(b.time) : 0,
+              run: true,
+              kind: "手動",
+            };
+            if (b.shoe) S.assign["manual:" + a] = b.shoe;
+          }
+          let h = (S.days[b.day] ??= {});
+          for (let t of ["rest", "sleep", "recovery"])
+            if (b[t] !== "") h[t] = +b[t];
+            else delete h[t];
+        } else if (k === "shoe") {
+          S.shoe[v || id()] = {
+            ...S.shoe[v],
+            ...b,
+            base: +b.base,
+            limit: +b.limit,
+          };
+        } else if (k === "lesson") {
+          let l = ytURL(b.url)?.searchParams.get("list"),
+            video = videoID(b.url);
+          if (!video && !listID(l)) throw Error("請輸入有效的 YouTube 連結");
+          let x = { ...b, id: v || id(), ...(video ? { video } : { list: l }) };
+          delete x.url;
+          if (v) S.lessons[S.lessons.findIndex((x) => x.id === v)] = x;
+          else S.lessons.push(x);
+        } else if (k === "list") {
+          let list = ytURL(b.url)?.searchParams.get("list");
+          if (!listID(list)) throw Error("請貼上含 list 的播放清單網址");
+          closeBox();
+          toast("正在讀取播放清單…");
+          return importList(
+            list,
+            b.start,
+            +b.gap,
+            b.title,
+            false,
+            b.key.trim(),
+          );
+        } else if (k === "gar") {
+          await secret("garmin", b.key.trim());
+          f.reset();
+          return syncWatch();
+        } else if (k === "water") {
+          S.water[today] = waterTotal() + +b.ml;
+          S.waterGoal = +b.goal;
+          S.lastDrink = { day: today, ml: +b.ml };
+        } else if (k === "supp") S.subs.push({ name: b.name });
+        else if (k === "race") S.races.push(b);
+        else if (k === "body") S.body.unshift(b);
+        commit();
+      }
+      document.addEventListener("click", (e) => {
+        let b = e.target.closest("[data-k]");
+        if (b) act(b.dataset.k, b.dataset.v);
+      });
+      document.addEventListener("submit", (e) => {
+        e.preventDefault();
+        let f = e.target;
+        processForm(f).catch((x) => {
+          if (f.isConnected) f.querySelector(".err").textContent = x.message;
+          else toast(x.message);
+        });
+      });
+      document.addEventListener("change", (e) => {
+        if (e.target.name === "fromRun" && e.target.value) {
+          let x = allRuns().find(([k]) => k === e.target.value)?.[1],
+            f = $("form[data-form=test]").elements;
+          if (x) {
+            f.day.value = x.day;
+            f.km.value = x.km;
+            f.time.value = clock(x.sec);
+          }
+        }
+      });
+      function fromFile(mode, text) {
+        try {
+          fileIn(mode, text);
+        } catch (e) {
+          toast(e.message || "匯入失敗");
+        }
+      }
+      function nativeBack() {
+        if (dlg.open || view !== "home") back();
+        else send("exit");
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && today !== now()) {
+          today = now();
+          reset();
+          draw();
+        }
+      });
+      if (android) {
+        window.addEventListener("message", (e) => {
+          if (
+            e.data === "vita-init" &&
+            e.ports.length &&
+            (!e.source || e.source === window) &&
+            !window.Vita
+          ) {
+            window.Vita = e.ports[0];
+            send("ready");
+          }
+        });
+      } else if (ios) send("ready");
+      else boot(JSON.parse(localStorage.vita || "null"));
+    </script>
+  </body>
+</html>

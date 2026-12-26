@@ -1,77 +1,14 @@
 import SwiftUI
+private let healthPhases = ["規律作息","專注呼吸","活動關節","平衡補給","深度休息","建立習慣"]
 
-// An original illustrated sky, drawn at the actual card size. No network or artwork downloads.
 private struct Sky66: View {
     let day: Int
-    var island: Int { (day-1)/11 }
     var body: some View {
-        let horizon: Color = [Color.teal, .blue, .green, .orange, .indigo, .purple][island]
-        let glow: Color = [Color.vitaLime, .cyan, .mint, .yellow, .white, .pink][island]
-        return Canvas { ctx, size in
-            draw(in:&ctx, size:size, horizon:horizon, glow:glow)
-        }
-        .background(LinearGradient(colors:[Color(red:0.04,green:0.07,blue:0.19),horizon.opacity(0.85)], startPoint:.top,endPoint:.bottomTrailing).background(Color.vitaInk))
-        .accessibilityHidden(true)
-    }
-
-    private func draw(in ctx: inout GraphicsContext, size: CGSize, horizon: Color, glow: Color) {
-        let w = size.width, h = size.height
-        for i in 1...54 {
-            let xSeed: Int = (i * 79 + day * 13) % 193
-            let x: CGFloat = CGFloat(xSeed) * (w / 193.0)
-            let square: Int = i * i
-            let ySeed: Int = (square * 29 + day * 7) % 157
-            let y: CGFloat = CGFloat(ySeed) * (h / 157.0) * 0.8
-            let r: CGFloat = i%8 == 0 ? 1.7 : 0.8
-            ctx.fill(Path(ellipseIn: CGRect(x:x,y:y,width:2*r,height:2*r)), with:.color(.white.opacity(0.7)))
-        }
-        let radius = min(w*0.132,h*0.215)
-        let center = CGPoint(x:w*0.765,y:h*0.37)
-        var planet = ctx
-        planet.translateBy(x:center.x,y:center.y)
-        planet.rotate(by:.degrees(-25 + Double(day%11)*3))
-        let disk = CGRect(x:-radius,y:-radius,width:radius*2,height:radius*2)
-        for i in [3,2,1] {
-            let d = CGFloat(i)*radius*0.23
-            planet.fill(Path(ellipseIn:disk.insetBy(dx:-d,dy:-d)),with:.color(glow.opacity(0.09)))
-        }
-        planet.fill(Path(ellipseIn:disk),with:.linearGradient(Gradient(colors:[.white,glow,horizon]),startPoint:CGPoint(x:0,y:-radius),endPoint:CGPoint(x:0,y:radius)))
-        let orbit = CGRect(x:-radius*1.63,y:-radius*0.26,width:radius*3.26,height:radius*0.52)
-        planet.stroke(Path(ellipseIn:orbit),with:.color(.white.opacity(0.75)),lineWidth:1.6)
-        for i in 0..<3 {
-            var ridge = Path()
-            ridge.move(to:CGPoint(x:0,y:h))
-            for j in 0...14 {
-                let ridgeSeed: Int = (j * 29 + i * 7 + island * 8) % 19
-                let elevation: CGFloat = CGFloat(ridgeSeed) * 0.009
-                let baseline: CGFloat = 0.73 + CGFloat(i) * 0.105
-                let y: CGFloat = h * (baseline - elevation)
-                ridge.addLine(to:CGPoint(x:w*CGFloat(j)/14,y:y))
-            }
-            ridge.addLine(to:CGPoint(x:w,y:h))
-            ridge.closeSubpath()
-            ctx.fill(ridge,with:.color(Color.vitaInk.opacity(0.38+Double(i)*0.24)))
-        }
-        // A tiny explorer with a glass visor, backpack and antenna.
-        var bot = ctx
-        bot.translateBy(x:w*0.79,y:h*0.75)
-        let scale = min(1.25,min(w/300,h/175))
-        bot.scaleBy(x:scale,y:scale)
-        func box(_ x: CGFloat,_ y: CGFloat,_ width: CGFloat,_ height: CGFloat,_ r: CGFloat,_ color: Color) {
-            let path = Path(roundedRect:CGRect(x:x,y:y,width:width,height:height),cornerRadius:r)
-            bot.fill(path,with:.color(color))
-        }
-        box(-9,9,7,12,3,.white)
-        box(3,9,7,12,3,.white)
-        box(-16,-6,32,14,6,glow)
-        box(-10,-8,20,23,6,.white)
-        box(-5,2,10,6,2,horizon)
-        box(8,-34,2,12,1,.white)
-        box(6,-37,6,6,3,glow)
-        box(-18,-28,36,28,13,.white)
-        box(-16,-24,28,19,9,.vitaInk)
-        box(-10,-18,3,6,1.5,glow)
-            box(1,-18,3,6,1.5,glow)
+        ZStack(alignment:.trailing) {
+            LinearGradient(colors:[.vitaInk, .vitaPine, .teal],startPoint:.topLeading,endPoint:.bottomTrailing)
+            Image(systemName:["figure.run","heart.fill","figure.strengthtraining.traditional","drop.fill","bed.double.fill","medal.fill"][(day-1)/11])
+                .resizable().scaledToFit().padding(24).foregroundStyle(.mint.opacity(0.64))
+        }.accessibilityHidden(true)
     }
 }
 
@@ -114,9 +51,9 @@ struct ChallengeCard: View {
                 if let round, round.voyage != nil, active {
                     let xp = round.xp(through:day)
                     let count = round.checks[day]?.count ?? 0
-                    Banner66(day:day,title:"星航 66",line:"第 \(day) 天   ·   Lv. \(xp/150+1)\n" + (round.complete(day) ? "今日星卡已解鎖  ›" : "任務 \(count)/\(round.tasks.count)   ·   進入星島  ›"))
+                    Banner66(day:day,title:"升級加成",line:"第 \(day) 天   ·   Lv. \(xp/150+1)\n" + (round.complete(day) ? "今日健康卡已解鎖  ›" : "任務 \(count)/\(round.tasks.count)   ·   進入健康階段  ›"))
                 } else {
-                    Banner66(day:1,title:"星航 66",line: round == nil ? "每天一組新任務\n點我出發  ›" : (round?.voyage == nil ? "舊紀錄已保留\n開始星島冒險  ›" : "回顧旅程  ›"))
+                    Banner66(day:1,title:"升級加成",line: round == nil ? "每天一組新任務\n點我出發  ›" : (round?.voyage == nil ? "舊紀錄已保留\n開始健康階段冒險  ›" : "回顧旅程  ›"))
                 }
             }.buttonStyle(.plain)
             if let round, active, round.voyage != nil, !round.complete(day),
@@ -160,10 +97,10 @@ private struct Departure66: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
-            Banner66(day:1,title:"六座星島",line:"66 天，66 張星卡\n今天從晨光港出發")
+            Banner66(day:1,title:"六個健康階段",line:"66 天，66 張健康卡\n今天從規律作息出發")
             if stage == 0 {
                 Text("先找回自己的節奏").font(.title3.bold())
-                Text("每天收到一組新任務。做完一項就有 XP，全部完成就能翻開今天的星卡。").font(.subheadline).foregroundStyle(.secondary)
+                Text("每天收到一組新任務。做完一項就有 XP，全部完成就能翻開今天的健康卡。").font(.subheadline).foregroundStyle(.secondary)
                 preview
                 Button { launch() } label: { Label("直接出發",systemImage:"paperplane.fill").action66() }
                 Button { stage = 1 } label: {
@@ -248,9 +185,9 @@ struct ChallengeView: View {
                                 Button("繼續原有挑戰 · 查看紀錄") { deck = true }.frame(maxWidth:.infinity,minHeight:44)
                             } else {
                                 cockpit(r,day:day,today:today)
-                                Picker("星航",selection:$tab) {
+                                Picker("健康習慣",selection:$tab) {
                                     Text("任務").tag(0)
-                                    Text("星圖").tag(1)
+                                    Text("進度表").tag(1)
                                     Text("收藏").tag(2)
                                 }.pickerStyle(.segmented)
                                 switch tab {
@@ -264,7 +201,7 @@ struct ChallengeView: View {
                                     RitualCard {
                                         VStack(alignment:.leading,spacing:8) {
                                             Text("航程結算").font(.title2.bold())
-                                            Text("走過 6 座島，收下 \(r.stats(through:66).total) 張星卡。下一趟想換一個目標嗎？")
+                                            Text("走過 6 個階段，收下 \(r.stats(through:66).total) 張健康卡。下一趟想換一個目標嗎？")
                                         }
                                     }
                                 }
@@ -283,7 +220,7 @@ struct ChallengeView: View {
             }
         }
         .background { VitaBackdrop(tint:.vitaPurple) }
-        .navigationTitle("星航 66").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("升級加成").navigationBarTitleDisplayMode(.inline)
         .sensoryFeedback(.success,trigger:feedback)
         .sheet(isPresented:$setting) {
             NavigationStack {
@@ -317,7 +254,7 @@ struct ChallengeView: View {
         let xp = r.xp(through:today)
         let realm = (day-1)/11
         return VStack(alignment:.leading,spacing:12) {
-            Banner66(day:day,title:Voyage66.realms[realm],line:"第 \(day) / 66 天\n" + (r.voyage?.aim.rawValue ?? "原有挑戰"))
+            Banner66(day:day,title:healthPhases[realm],line:"第 \(day) / 66 天\n" + (r.voyage?.aim.rawValue ?? "原有挑戰"))
             HStack {
                 Label("Lv. \(xp/150+1)",systemImage:"star.fill").foregroundStyle(Color.vitaPurple)
                 Spacer()
@@ -360,13 +297,13 @@ struct ChallengeView: View {
             } else { Text("\(done.count) / \(r.tasks.count)").font(.headline.monospacedDigit()) }
         }
         if let v = r.voyage {
-            Text(v.pace.rawValue + " · " + (day%11 == 0 ? "島主關卡，全清額外 +30 XP" : v.block.tip))
+            Text(v.pace.rawValue + " · " + (day%11 == 0 ? "階段挑戰，全清額外 +30 XP" : v.block.tip))
                 .font(.subheadline).foregroundStyle(.secondary)
         }
         if !canEdit { Text("硬派模式只開放當日打卡。").font(.caption) }
         if r.complete(day) {
             Button { reward = Star66(id:day) } label: {
-                Label("全任務完成 · 查看第 \(day) 天星卡",systemImage:"sparkles").action66()
+                Label("全任務完成 · 查看第 \(day) 天健康卡",systemImage:"sparkles").action66()
             }
         }
         ForEach(r.tasks.indices,id:\.self) { i in
@@ -425,14 +362,14 @@ struct ChallengeView: View {
 
     private func atlas(_ r:Operation66,today:Int) -> some View {
         VStack(alignment:.leading,spacing:13) {
-            Text("六座星島").font(.title2.bold())
+            Text("六個健康階段").font(.title2.bold())
             Text("點日期查看任務。綠色已全清，紫色是進行中，鎖頭代表還沒抵達。").font(.caption).foregroundStyle(.secondary)
             ForEach(0..<6,id:\.self) { c in
                 let days = (c*11+1)...(c*11+11)
                 RitualCard {
                     VStack(alignment:.leading,spacing:12) {
                         HStack {
-                            Label(Voyage66.realms[c],systemImage:Voyage66.symbols[c]).font(.headline)
+                            Label(healthPhases[c],systemImage:Voyage66.symbols[c]).font(.headline)
                             Spacer()
                             Text("\(days.filter { r.complete($0) }.count) / 11").font(.caption.bold())
                         }
@@ -466,8 +403,8 @@ struct ChallengeView: View {
 
     private func collection(_ r:Operation66,today:Int) -> some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("星卡收藏").font(.title2.bold())
-            Text("每天完成所有任務就解鎖一張。每座島最後一張是限定卡。").font(.subheadline).foregroundStyle(.secondary)
+            Text("健康卡收藏").font(.title2.bold())
+            Text("每天完成所有任務就解鎖一張。每一階段最後一張是限定卡。").font(.subheadline).foregroundStyle(.secondary)
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12) {
                 ForEach(1...66,id:\.self) { n in
                     let unlocked = n <= today && r.complete(n)
@@ -476,7 +413,7 @@ struct ChallengeView: View {
                             Text(String(format:"#%02d",n)).font(.caption.bold().monospacedDigit())
                             Spacer()
                             if !unlocked { Image(systemName:"lock.fill") }
-                            Text(unlocked ? Star66(id:n).name : (n%11 == 0 ? "島嶼限定" : "尚未解鎖")).font(.headline)
+                            Text(unlocked ? Star66(id:n).name : (n%11 == 0 ? "階段限定" : "尚未解鎖")).font(.headline)
                         }.padding(14).frame(maxWidth:.infinity,minHeight:126,alignment:.leading)
                         .foregroundStyle(unlocked ? Color.white : Color.secondary)
                         .background {
@@ -502,7 +439,7 @@ struct ChallengeView: View {
                                         Label(past.mission(d,i).title,systemImage:past.checks[d]?.contains(i) == true ? "checkmark.circle.fill" : "circle")
                                     }
                                     if let text = past.reflections?[d] { Text(text).foregroundStyle(.secondary) }
-                                    if past.complete(d) { Button("回看星卡") { reward = Star66(id:d) } }
+                                    if past.complete(d) { Button("回看健康卡") { reward = Star66(id:d) } }
                                 }.font(.subheadline).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,8)
                             }
                         }
@@ -605,24 +542,8 @@ private struct Note66: View {
 
 private struct Star66: Identifiable {
     let id: Int
-    static let names = [
-        "起錨","風向","火柴","靠岸","紙船","探索者","微光","一小步","燈塔","潮聲","晨光領航員",
-        "浮標","留白","聽浪","海風","帆影","潮間帶","逆流","月引","水鏡","飛魚","碧潮舵手",
-        "種子","年輪","薄霧","向陽","林道","樹洞","雨滴","溪石","枝椏","鳥鳴","雲杉守望者",
-        "火種","山徑","勇氣","越嶺","炊煙","篝火","稜線","熔岩","赤霞","山頂","流火攀登者",
-        "初雪","足跡","冰晶","熱茶","深藍","冬眠","靜湖","雪松","倒影","銀河","星霜旅人",
-        "羅盤","織光","航跡","群星","綠幕","遠信","迴響","歸途","新月","破曉","極光開拓者"
-    ]
-    static let messages = [
-        ["先把船推離岸，方向可以慢慢調。","留意哪個時段，開始一件事最省力。","今天的一點火花，足夠點亮下一步。","做完就收工，留些力氣給明天。","試過一次，你就多知道了一種走法。","走一條沒走過的小路，也算探索。","第一週的光，是你一次次打開門留下的。","再小的步子也會改變你站的位置。","記得為什麼開始，迷路時就有方向。","把注意力交給此刻聽見的聲音。","你已抵達第一座島的盡頭，回頭看一眼吧。"],
-        ["替重要的事留一個看得見的位置。","行程空一格，生活就多一種可能。","先聽完自己的想法，再決定要去哪裡。","順風時多走一步，逆風時守住節奏。","把想做的事排在滑手機之前。","有些答案，得等潮水退了才看得清。","遇到阻力時，把任務切小一點。","讓每天固定的小事提醒你下一步。","今天哪一刻，你最像喜歡的自己？","短短一次躍起，也能看見海平線。","你學會了在起伏裡握穩自己的方向。"],
-        ["埋下種子後，不必每天挖出來檢查。","重複做過的事，在身上留下了一圈年輪。","看不遠的時候，先看腳下。","靠近讓你願意行動的人和事。","路是一次又一次走出來的。","有些話，先寫給自己就好。","單獨一滴很輕，一起落下就是一場雨。","遇到石頭，水會換條路繼續走。","少抓住一件事，手才有空接住下一件。","今天有沒有一個聲音，讓你想停下來？","走到一半了，挑一件真正適合你的事留下。"],
-        ["先動手，讓熱度慢慢跟上。","轉彎看不到山頂，腳下還是路。","把最怕的那一步，改成可以先試試的版本。","跨過一道坎，記下剛才怎麼做的。","給忙碌的一天留一個熟悉的收尾。","把今天的小勝利說給一個人聽。","看清楚兩邊的風景，再選下一步。","慢慢前進的力量，也能改變地形。","傍晚到了，把沒做完的事好好放下。","走得夠高，也要記得停下看風景。","把翻過這座山的經驗，留給下次想放棄的自己。"],
-        ["從一張白紙開始，今天也可以。","回頭看，腳印已經連成路。","小細節值得被認真看見。","讓自己慢慢享受一件舒服的小事。","安靜下來，才聽得見心裡的聲音。","休息也可以是一個有意識的選擇。","放下手裡的石頭，湖面就有機會平靜。","找出累的時候仍然做得到的版本。","如果朋友跟你一樣努力，你會怎麼稱讚他？","把這些小小亮點連起來，看看它們指向哪裡。","你已走過五座島，知道什麼速度適合自己。"],
-        ["把方向對準一件真正想做的事。","你的日常，由一個個選擇織成。","想想第一天，哪一步現在已經很自然？","有誰曾經陪你走過一小段？","留點時間給意料之外的風景。","給下一個月的自己寫一句提醒。","今天做的選擇，會在明天留下回聲。","把一路學到的事帶回平凡的一天。","下一段旅程可以有不同的規則。","明天醒來，最想繼續的是哪個習慣？","第 66 天。挑一件你喜歡的事，讓它陪你走到第 67 天。"]
-    ]
-    var name: String { Self.names[id-1] }
-    var message: String { Self.messages[(id-1)/11][(id-1)%11] }
+    var name: String { ["規律作息","專注呼吸","活動關節","平衡補給","深度休息","建立習慣"][(id-1)/11] + " · " + String(id) }
+    var message: String { ["每天固定一個時間走走。","放慢呼吸，感受腳步。","每次運動後，記下今天的感受。","為下一次訓練準備好水和點心。","早一點收起螢幕，給睡眠留點時間。","今天最容易持續的健康習慣是什麼？"][(id-1)/11] }
 }
 
 private struct StarCard66: View {
@@ -634,7 +555,7 @@ private struct StarCard66: View {
         let star = Star66(id:day)
         ScrollView {
             VStack(spacing:20) {
-                Text(day%11 == 0 ? "島嶼限定卡" : "星卡已解鎖").font(.title2.bold())
+                Text(day%11 == 0 ? "階段限定卡" : "健康卡已解鎖").font(.title2.bold())
                 Button {
                     withAnimation(reduce ? nil : .spring(duration:0.55)) { open = true }
                 } label: {

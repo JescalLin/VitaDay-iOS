@@ -42,6 +42,7 @@ import WidgetKit
     }
 
     func syncCOROS(restartHistory: Bool = false, automatic: Bool = false) {
+        if automatic && UserDefaults.standard.string(forKey:"watch.brand") == "Garmin" { return }
         guard ready, !corosSyncing else { return }
         corosConnected = COROSClient.connected
         guard corosConnected else { return }

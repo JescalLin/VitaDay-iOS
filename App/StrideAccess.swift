@@ -1,180 +1,104 @@
 import Foundation
-import CommonCrypto
+import Security
 
-struct StrideMember: Identifiable, Codable {
-    var id: String { name }
-    let name: String
-    var secret: String
-    var enabled = true
-}
-
-struct StrideDirectory {
-    static let owner = "admin"
-    private let db: UserDefaults
-    private let peopleKey = "VitaDay.members.v1"
-    private let adminKey = "Stride.editor.v1"
-    init(_ db: UserDefaults = .standard) { self.db = db }
-    var members: [StrideMember] {
-        guard let data = db.data(forKey: peopleKey) else { return [] }
-        return (try? JSONDecoder().decode([StrideMember].self, from: data)) ?? []
-    }
-    private func save(_ list: [StrideMember]) -> Bool {
-        guard let data = try? JSONEncoder().encode(list) else { return false }
-        db.set(data, forKey: peopleKey)
-        return true
-    }
-    var initialPassword: Bool { db.string(forKey: adminKey) == nil }
-    static func clean(_ text: String) -> String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    }
-    func login(_ raw: String, _ password: String) -> String? {
-        let name = Self.clean(raw)
-        let expected: String
-        if name == Self.owner { expected = db.string(forKey: adminKey) ?? DeviceEditor.initial }
-        else if let member = members.first(where: { $0.enabled && $0.name == name }) { expected = member.secret }
-        else { return nil }
-        let salt = String(expected.prefix { $0 != ":" })
-        guard let value = DeviceEditor.verifier(password, salt: salt), value == expected else { return nil }
-        return name
-    }
-    func add(as actorName: String, name raw: String, password: String) -> Bool {
-        let name = Self.clean(raw)
-        guard actorName == Self.owner, name != Self.owner, !name.isEmpty, name.count <= 32,
-              !name.contains(where: { $0.isWhitespace }), !members.contains(where: { $0.name == name }),
-              password.count >= 8, let value = DeviceEditor.verifier(password, salt: UUID().uuidString) else { return false }
-        return save(members + [StrideMember(name: name, secret: value)])
-    }
-    func toggle(as actorName: String, name: String) -> Bool {
-        var list = members
-        guard actorName == Self.owner, let i = list.firstIndex(where: { $0.name == name }) else { return false }
-        list[i].enabled.toggle()
-        return save(list)
-    }
-    func change(name: String, old: String, new: String) -> Bool {
-        guard new.count >= 8, old != new, login(name, old) == name,
-              let value = DeviceEditor.verifier(new, salt: UUID().uuidString) else { return false }
-        if name == Self.owner { db.set(value, forKey: adminKey); return true }
-        var list = members
-        guard let i = list.firstIndex(where: { $0.name == name }) else { return false }
-        list[i].secret = value
-        return save(list)
-    }
-}
-
-private enum DeviceEditor {
-    static let initial = "47f068cf20a94f31ae027d9b58e13b093996e5c98cad66c3:VMKXss6W8JvvHPOdsQb0H4oF5XaDtypKBgau4BHjmzA="
-    static func verifier(_ value: String, salt: String) -> String? {
-        guard !value.isEmpty, value.utf8.count <= 512 else { return nil }
-        let bytes = Array(salt.utf8)
-        var result = [UInt8](repeating: 0, count: 32)
-        let status = value.withCString { pointer in
-            CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2), pointer, value.utf8.count,
-                                 bytes, bytes.count, CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
-                                 600000, &result, 32)
+enum MobileVault {
+    static func key(_ name: String, update: String?) throws -> String {
+        guard name == "garmin" else { throw URLError(.unsupportedURL) }
+        let item: [String: Any] = [kSecClass as String:kSecClassGenericPassword,
+            kSecAttrService as String:"VitaDay.watch", kSecAttrAccount as String:name]
+        if let update {
+            let data = Data(update.utf8)
+            if update.isEmpty { SecItemDelete(item as CFDictionary); return "" }
+            let fields: [String: Any] = [kSecValueData as String:data,
+                kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+            var status = SecItemUpdate(item as CFDictionary, fields as CFDictionary)
+            if status == errSecItemNotFound {
+                status = SecItemAdd(item.merging(fields) { a,_ in a } as CFDictionary, nil)
+            }
+            guard status == errSecSuccess else { throw URLError(.cannotWriteToFile) }
+            return ""
         }
-        guard status == kCCSuccess else { return nil }
-        return salt + ":" + Data(result).base64EncodedString()
+        var query = item
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return "" }
+        return String(decoding:data, as:UTF8.self)
     }
 }
 
-struct StrideLesson: Codable, Identifiable {
-    var id = UUID()
-    var title = ""
-    var series = ""
-    var url = ""
-    var date = Date()
-    var minutes = 15
-    var note = ""
-    var checkedAt: Date?
-    var target: String?
-    var marks: [String:Date]?
-    func visible(to name: String) -> Bool {
-        !name.isEmpty && (name == StrideDirectory.owner || target == nil || target == name)
+final class MobileTransport: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
-    func completed(by name: String) -> Date? {
-        name == StrideDirectory.owner ? checkedAt : marks?[name]
-    }
-    mutating func check(_ name: String, now: Date = Date()) {
-        guard visible(to: name), target == nil || target == name else { return }
-        let current = completed(by: name)
-        guard current != nil || Calendar.current.startOfDay(for: date) <= now else { return }
-        let updated: Date? = current == nil ? now : nil
-        if name == StrideDirectory.owner { checkedAt = updated }
-        else {
-            var all = marks ?? [:]
-            all[name] = updated
-            marks = all
+    static func fetch(_ input: [String:Any]) async throws -> [String:Any] {
+        guard let u = URL(string:input["url"] as? String ?? ""), u.scheme == "https",
+              u.port == nil, u.user == nil, u.password == nil,
+              let h = u.host, ["personal.connectapi.garmin.com","www.googleapis.com","www.youtube.com"].contains(h)
+        else { throw URLError(.unsupportedURL) }
+        var req = URLRequest(url:u, timeoutInterval:35)
+        req.httpMethod = input["method"] as? String ?? "GET"
+        if h == "personal.connectapi.garmin.com", let headers = input["headers"] as? [String:String] {
+            req.setValue(headers["Authorization"],forHTTPHeaderField:"Authorization")
         }
-    }
-    func weekly(_ count: Int) -> [Self] {
-        (0..<min(52,max(1,count))).compactMap { index in
-            if index == 0 { return self }
-            guard let next = Calendar.current.date(byAdding: .day, value: 7 * index, to: date) else { return nil }
-            var copy = self
-            copy.id = UUID()
-            copy.date = next
-            copy.checkedAt = nil
-            copy.marks = nil
-            return copy
-        }
+        let session = URLSession(configuration:.ephemeral,delegate:MobileTransport(),delegateQueue:nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data,res) = try await session.data(for:req)
+        return ["body":String(decoding:data,as:UTF8.self),"status":(res as? HTTPURLResponse)?.statusCode ?? 0]
     }
 }
 
-struct StrideResult: Codable, Identifiable {
-    var id = UUID()
-    let day: String
-    let km: Double
-    let seconds: Int
-}
-
-// Read lap summaries only, without importing coordinates or duplicating COROS mileage.
-final class StrideTCX: NSObject, XMLParserDelegate {
-    private var parts: [String] = []
-    private var reading = false
-    private var text = ""
-    private var start: Date?
-    private var metres = 0.0
-    private var seconds = 0.0
-    private var laps = 0
-    private var times = 0
-    private var distances = 0
-    private var activities = 0
-    func parse(_ data: Data) -> (Date, Double, Int)? {
-        guard data.count <= 25_000_000 else { return nil }
-        let parser = XMLParser(data: data)
-        parser.shouldResolveExternalEntities = false
-        parser.shouldProcessNamespaces = true
-        parser.delegate = self
-        guard parser.parse(), let start, activities == 1, laps > 0, times == laps, distances == laps,
-              (1...200000).contains(metres), (1...200000).contains(seconds) else { return nil }
-        return (start, metres / 1000, Int(seconds.rounded()))
-    }
-    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
-                qualifiedName qName: String?, attributes attributeDict: [String:String] = [:]) {
-        parts.append(elementName)
-        text = ""
-        if elementName == "Activity" {
-            activities += 1
-            reading = attributeDict["Sport"] == "Running"
-        }
-        if reading && elementName == "Lap" {
-            laps += 1
-            if start == nil, let raw = attributeDict["StartTime"] {
-                let format = ISO8601DateFormatter()
-                start = format.date(from: raw)
-                if start == nil {
-                    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-                    start = format.date(from: raw)
+extension Plan {
+    func mobileSnapshot(connected: Bool) -> [String:Any] {
+        let now = Date(), key = Self.key(now)
+        var daily: [String:[String:Any]] = [:]
+        for (d,fields) in corosHealth.days {
+            for (src,dest) in ["HRV Avg":"hrv","Steps":"steps","Test RHR":"rhr","Recovery":"recovery","Average Stress":"stress"] {
+                if let raw = fields[src], let v = Int(raw.replacingOccurrences(of:",", with:"").prefix(while: { $0.isNumber })) {
+                    daily[d, default:[:]][dest] = v
                 }
             }
         }
-    }
-    func parser(_ parser: XMLParser, foundCharacters string: String) { text += string }
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        _ = parts.popLast()
-        if elementName == "Activity" { reading = false }
-        guard reading, parts.last == "Lap", let n = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)), n >= 0 else { return }
-        if elementName == "DistanceMeters" { distances += 1; metres += n }
-        if elementName == "TotalTimeSeconds" { times += 1; seconds += n }
+        if let stamp = corosHealth.updated["目前恢復"], Self.key(stamp) == key,
+           let r = corosHealth.current["Recovery"], let v = Int(r.prefix(while: { $0.isNumber })) {
+            daily[key,default:[:]]["recovery"] = v
+        }
+        for x in corosTraining.sleep {
+            if let v = x.totalMinutes { daily[x.date,default:[:]]["sleep"] = v }
+            if let v = x.score { daily[x.date,default:[:]]["score"] = v }
+            if let v = x.deepMinutes { daily[x.date,default:[:]]["deep"] = v }
+            if let v = x.remMinutes { daily[x.date,default:[:]]["rem"] = v }
+        }
+        var acts: [String:Any] = [:], plans: [String:Any] = [:]
+        for a in corosTraining.completed where a.isRunning {
+            acts["c"+a.id] = ["day":a.date,"km":a.distanceKM ?? 0,"sec":a.durationSeconds ?? 0,"run":true,"kind":a.name] as [String:Any]
+        }
+        for a in corosTraining.scheduled {
+            plans["c"+a.id] = ["day":a.date,"km":a.distanceKM ?? 0,"name":a.name] as [String:Any]
+        }
+        let entries = record(now).entries
+        let bonus = challenges.last.map { r in r.complete(r.day(on:now)) } ?? false
+        let watch: [String:Any] = ["daily":daily,"activities":acts,"plan":plans]
+        var result: [String:Any] = ["coros":watch, "connected":connected, "weekly":workouts,
+            "water":hydration.total(on:now), "waterGoal":hydration.dailyGoal, "boost":bonus,
+            "supp":!entries.isEmpty && entries.allSatisfy { $0.state == "taken" },
+            "races":races.map { ["name":$0.name,"day":$0.day] }]
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey:"Stride.lessons.v1"),
+           let items = try? JSONSerialization.jsonObject(with:data) as? [[String:Any]] {
+            result["legacy"] = items.compactMap { item -> [String:Any]? in
+                guard let stamp = item["date"] as? Double, let url = item["url"] as? String,
+                      let id = item["id"] as? String, let title = item["title"] as? String else { return nil }
+                return ["id":id,"url":url,"date":Self.key(Date(timeIntervalSinceReferenceDate:stamp)),
+                        "title":title,"series":item["series"] as? String ?? "","note":item["note"] as? String ?? "",
+                        "checkedAt":item["checkedAt"] is NSNumber]
+            }
+        }
+        if defaults.bool(forKey:"Stride.confirm"), let day = defaults.string(forKey:"Stride.date"),
+           let km = Double(defaults.string(forKey:"Stride.km") ?? ""),
+           let sec = StrideMetrics.seconds(defaults.string(forKey:"Stride.time") ?? "") {
+            result["test"] = ["day":day,"km":km,"sec":sec] as [String:Any]
+        }
+        return result
     }
 }

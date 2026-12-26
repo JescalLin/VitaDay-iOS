@@ -38,59 +38,6 @@ struct RitualCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View { content.padding(18).frame(maxWidth: .infinity, alignment: .leading).modifier(VitaSurface()) }
 }
-struct MainView: View {
-    let delegate: RitualAppDelegate
-    @State private var tab = Tab.today
-    @State private var waterStack = UUID()
-    @State private var planPath: [RitualDestination] = []
-    @State private var todayStack = UUID()
-
-    private enum Tab: Hashable {
-        case today, water, history, plan, settings
-    }
-
-    var body: some View {
-        TabView(selection: $tab) {
-            NavigationStack { TodayView() }
-                .id(todayStack)
-                .tabItem { Label("今日", systemImage: "checkmark.circle") }.tag(Tab.today)
-            NavigationStack { HydrationView() }
-                .id(waterStack)
-                .tabItem { Label("飲水", systemImage: "drop") }.tag(Tab.water)
-            NavigationStack { HistoryView() }.tabItem { Label("紀錄", systemImage: "calendar") }.tag(Tab.history)
-            NavigationStack(path: $planPath) {
-                PlanView().navigationDestination(for: RitualDestination.self) { route in
-                    switch route {
-                    case .races: RaceListView()
-                    case .challenge: ChallengeView()
-                    case .mileage: MileageGoalView()
-                    case .health: COROSHealthView()
-                    default: EmptyView()
-                    }
-                }
-            }.tabItem { Label("計畫", systemImage: "square.grid.2x2") }.tag(Tab.plan)
-            NavigationStack { SettingsView() }.tabItem { Label("我的", systemImage: "person.crop.circle") }.tag(Tab.settings)
-        }
-        .tint(tab == .water ? .hydrationBlue : .ritualGreen)
-        .onReceive(delegate.$destination) { destination in
-            if let destination { open(destination) }
-        }
-    }
-
-    private func open(_ destination: RitualDestination) {
-        switch destination {
-        case .today:
-            todayStack = UUID()
-            tab = .today
-        case .races, .challenge, .mileage, .health:
-            planPath = [destination]
-            tab = .plan
-        case .water:
-            waterStack = UUID()
-            tab = .water
-        }
-    }
-}
 struct TodayView: View {
     @EnvironmentObject var store: Store
     @State private var selectedDate: Date?
@@ -120,19 +67,8 @@ struct TodayView: View {
                             }.accessibilityLabel("開啟日曆")
                         }
                     }
-                    TodayHero(date: date)
-                    TodayProgress(date: date, scroll: proxy, record: r)
-                    if Calendar.current.isDateInToday(date) { RaceCountdownCard() }
-                    if store.corosConnected || !store.plan.corosHealth.days.isEmpty {
-                        COROSHealthCard(date: date)
-                    }
-                    ChallengeCard(date: date).id(DailyAnchor.challenge)
-                    supplementSection(r, date: date).id(DailyAnchor.medicine)
-                    Text("本週訓練").font(.title3.bold()).accessibilityAddTraits(.isHeader)
-                    TodayWorkoutWeek(date: date, plan: store.plan)
-                    Text("圓點代表已打卡 · 點日期查看課表").font(.caption).foregroundStyle(.secondary)
-                    COROSTodayCard(date: date)
-                    RitualCard { DailyEncouragementView() }
+                    NavigationLink("編輯保健品與分類") { PlanView() }
+                    supplementSection(r, date: date)
                 }
                 .padding(.horizontal, 18).padding(.bottom, 28)
                 .frame(maxWidth: 660).frame(maxWidth: .infinity)
@@ -350,40 +286,6 @@ struct PlanView: View {
 
     var body: some View {
         List {
-            Section {
-                NavigationLink(value: RitualDestination.mileage) {
-                    VitaMenuRow(title: "跑量與每週目標", detail: "COROS 距離與運動月曆", symbol: "chart.bar.fill", tint: .ritualGreen)
-                }
-                NavigationLink { StridePaceView() } label: {
-                    VitaMenuRow(title: "跑力與配速", detail: "COROS 實績、VDOT 與跑力 v4 估算", symbol: "speedometer", tint: .orange)
-                }
-                NavigationLink { StrideVideoView() } label: {
-                    VitaMenuRow(title: "影片跟練", detail: "YouTube 課程、排課與打卡", symbol: "play.rectangle.fill", tint: .vitaCoral)
-                }
-                NavigationLink(value: RitualDestination.races) {
-                    VitaMenuRow(title: "賽事倒數", detail: "完賽目標、分段配速與裝備", symbol: "flag.checkered", tint: .vitaCoral)
-                }
-                NavigationLink(value: RitualDestination.challenge) {
-                    VitaMenuRow(title: "星航 66", detail: "每日冒險、星圖與收藏卡", symbol: "sparkles", tint: .vitaPurple)
-                }
-            }
-            Section {
-                ForEach(Plan.weekDates(containing: Date()), id: \.self) { date in
-                    let index = Plan.weekday(date)
-                    let arrangement = store.plan.workoutArrangement(on: date, useRecordedLocal: false)
-                    Button {
-                        workoutDay = WorkoutDay(index: index)
-                    } label: {
-                        WeeklyWorkoutRow(weekday: "星期\(weekdays[index])", arrangement: arrangement)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("編輯星期\(weekdays[index])的本機安排")
-                }
-            } header: {
-                Text("每週運動")
-            } footer: {
-                Text("優先顯示 COROS 課表。\n點選星期可編輯本機備用安排。")
-            }
             if !store.plan.templateImported && store.plan.supplements.isEmpty && store.plan.records.isEmpty { Section { Button("匯入原本的八種保健品與運動範本") { showTemplate = true } } }
             Section("自訂分類") {
                 Button {
@@ -409,7 +311,7 @@ struct PlanView: View {
             }
         }
         .vitaPage()
-        .navigationTitle("我的計畫")
+        .navigationTitle("保健品與分類")
         .toolbar {
             Button {
                 guard let firstCategory = store.plan.categories.first else { return }
@@ -622,7 +524,6 @@ struct ExportFile: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 struct SettingsView: View {
-    @EnvironmentObject private var session: VitaSession
     @EnvironmentObject var store: Store
     @State private var exporting = false
     @State private var importing = false
@@ -633,13 +534,6 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
-                NavigationLink { VitaAccountsView() } label: {
-                    VitaMenuRow(title: "帳號與權限", detail: session.initial ? "管理者 · 建議更新初始密碼" : session.name,
-                                symbol: "person.2.fill", tint: .ritualGreen)
-                }
-                Button("登出", role: .destructive) { session.signOut() }
-            }
-            Section {
                 NavigationLink {
                     ReminderSettingsView(center: store.reminders)
                 } label: {
@@ -649,7 +543,7 @@ struct SettingsView: View {
 #if VITADAY_HEALTHKIT
             HealthWaterSection(sync: store.healthWater)
 #else
-            Section { HealthWaterShortcutLink() }
+            if UserDefaults.standard.object(forKey:"feature.water") as? Bool != false { Section { HealthWaterShortcutLink() } }
 #endif
             Section {
                 NavigationLink {
@@ -662,10 +556,8 @@ struct SettingsView: View {
                 } label: {
                     VitaMenuRow(title: "InBody", detail: "身體組成與量測比較", symbol: "figure.stand", tint: .vitaPurple)
                 }
-                NavigationLink {
-                    COROSTrainingView()
-                } label: {
-                    VitaMenuRow(title: "COROS 訓練", detail: store.corosConnected ? "已連結 · 查看最近同步" : "連結帳號與課表", symbol: "figure.run", tint: .vitaCoral)
+                if UserDefaults.standard.string(forKey:"watch.brand") != "Garmin" {
+                    NavigationLink("COROS 訓練與同步") { COROSTrainingView() }
                 }
             }
             Section("本機資料") {
@@ -677,7 +569,7 @@ struct SettingsView: View {
                 Button { do { doc = ExportFile(data: try store.exportJSON()); type = .json; exporting = true } catch { store.error = error.localizedDescription } } label: { Label("匯出完整 JSON 備份", systemImage: "square.and.arrow.up") }
                 Button { doc = ExportFile(data: Data(store.plan.csv().utf8)); type = .commaSeparatedText; exporting = true } label: { Label("匯出用藥 CSV 紀錄", systemImage: "tablecells") }
                 Button { importing = true } label: { Label("匯入 JSON 備份", systemImage: "square.and.arrow.down") }
-                Text("完整備份包含用藥、飲水、賽事、挑戰與 COROS、健檢及 InBody 等個人資料，請妥善保管。").font(.footnote).foregroundStyle(.secondary)
+                Text("這份原生備份含舊版紀錄、報告與手錶資料。新版課表、跑鞋與影片另外存放。").font(.footnote).foregroundStyle(.secondary)
             }
             Section("關於") {
                 Text("VitaDay")
@@ -711,13 +603,13 @@ private struct VitaDayVersionView: View {
                 LabeledContent("VitaDay", value: Self.displayVersion)
             }
             Section("第 19 版 · 2026 年 12 月 26 日") {
-                Label("從 COROS 完跑紀錄選取實績，估算跑力與五種配速。", systemImage: "speedometer")
-                Label("影片跟練支援管理者排課、YouTube 連結與打卡。", systemImage: "play.rectangle.fill")
-                Label("App 內登入，可新增家人、每週排課及查看各自打卡。", systemImage: "house.fill")
+                Label("從手錶完跑紀錄選取實績，估算跑力與五種配速。", systemImage: "speedometer")
+                Label("播放清單可自由觀看、排課與跨系統分享。", systemImage: "play.rectangle.fill")
+                Label("加入手錶切換、睡眠趨勢、週期課表、跑鞋與運動助理。", systemImage: "house.fill")
             }
             Section("第 18 版 · 2026 年 12 月 26 日") {
-                Label("星航 66 自動安排每日任務，支援計時、換題和心得。", systemImage: "sparkles")
-                Label("探索六座星島，累積經驗值、連勝和 66 張收藏卡。", systemImage: "star.fill")
+                Label("升級加成 自動安排每日任務，支援計時、換題和心得。", systemImage: "sparkles")
+                Label("探索六個健康階段，累積經驗值、連勝和 66 張收藏卡。", systemImage: "star.fill")
                 Label("首頁與小工具同步任務，歷次挑戰與打卡紀錄保留。", systemImage: "clock.arrow.circlepath")
             }
             Section("第 17 版 · 2026 年 12 月 26 日") {
