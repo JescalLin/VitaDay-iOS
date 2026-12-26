@@ -76,10 +76,13 @@ public class MainActivity extends Activity {
   js("response("+JSONObject.quote(k)+","+(r instanceof JSONObject?r.toString():JSONObject.quote(String.valueOf(r)))+","+JSONObject.quote(error)+")");
  }
  static String read(InputStream in)throws Exception{
+  return new String(readBytes(in,25000000),"UTF-8");
+ }
+ static byte[] readBytes(InputStream in,int limit)throws Exception{
   try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){
    byte[] buf=new byte[16384];int n;
-   while((n=stream.read(buf))!=-1){out.write(buf,0,n);if(out.size()>25000000)throw new IOException();}
-   return out.toString("UTF-8");
+   while((n=stream.read(buf))!=-1){out.write(buf,0,n);if(out.size()>limit)throw new IOException();}
+   return out.toByteArray();
   }
  }
  static String enc(byte[] b){return android.util.Base64.encodeToString(b,11);}
@@ -124,21 +127,13 @@ public class MainActivity extends Activity {
      continue;
     }
     if(status!=200 || c.getContentLengthLong()>limit)throw new IOException();
-    ByteArrayOutputStream data=new ByteArrayOutputStream();
-    try(InputStream in=c.getInputStream()){
-     byte[] block=new byte[16384];
-     int n;
-     while((n=in.read(block))!=-1){
-      if(data.size()+n>limit)throw new IOException();
-      data.write(block,0,n);
-     }
-    }
+    byte[] raw=readBytes(c.getInputStream(),limit);
     if(fit){
-     byte[] raw=data.toByteArray();
-     if(raw.length<=12 || raw[8]!='.' || raw[9]!='F' || raw[10]!='I' || raw[11]!='T')throw new IOException();
+     if(raw.length<=12 || (!(raw[8]=='.' && raw[9]=='F' && raw[10]=='I' && raw[11]=='T') &&
+       !(raw[0]=='P' && raw[1]=='K' && raw[2]==3 && raw[3]==4)))throw new IOException();
      return android.util.Base64.encodeToString(raw,android.util.Base64.NO_WRAP);
     }
-    android.graphics.ImageDecoder.Source src=android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data.toByteArray()));
+    android.graphics.ImageDecoder.Source src=android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(raw));
     android.graphics.Bitmap image=android.graphics.ImageDecoder.decodeBitmap(src,(decoder,info,source)->{
      int w=info.getSize().getWidth(),h=info.getSize().getHeight();
      if(w<=0 || h<=0 || (long)w*h>50000000L)throw new IllegalArgumentException();
@@ -146,7 +141,7 @@ public class MainActivity extends Activity {
      float scale=Math.min(1f,640f/Math.max(w,h));
      decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
     });
-    data.reset();
+    ByteArrayOutputStream data=new ByteArrayOutputStream();
     try{
      if(!image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,data))throw new IOException();
      return "data:image/png;base64,"+android.util.Base64.encodeToString(data.toByteArray(),android.util.Base64.NO_WRAP);
@@ -164,7 +159,12 @@ public class MainActivity extends Activity {
    JSONObject h=m.optJSONObject("headers");
    if(h!=null)for(Iterator<String> i=h.keys();i.hasNext();){String k=i.next();if(Arrays.asList("Authorization","Accept","Content-Type","X-Poll-Token","Mcp-Session-Id","MCP-Protocol-Version").contains(k))c.setRequestProperty(k,h.getString(k));}
    String b=m.optString("body","");if(!b.isEmpty()){c.setDoOutput(true);try(OutputStream out=c.getOutputStream()){out.write(b.getBytes("UTF-8"));}}
-   int code=c.getResponseCode();return new JSONObject().put("status",code).put("location",c.getHeaderField("Location")).put("session",c.getHeaderField("Mcp-Session-Id")).put("body",code>=300?"":read(c.getInputStream()));
+   int code=c.getResponseCode();
+   if("personal.connectapi.garmin.com".equals(u.getHost()) && u.getPath().startsWith("/download-service/files/activity/")){
+    String body=code==200?android.util.Base64.encodeToString(readBytes(c.getInputStream(),8*1024*1024),android.util.Base64.NO_WRAP):"";
+    return new JSONObject().put("status",code).put("body",body);
+   }
+   return new JSONObject().put("status",code).put("location",c.getHeaderField("Location")).put("session",c.getHeaderField("Mcp-Session-Id")).put("body",code>=300?"":read(c.getInputStream()));
   }finally{c.disconnect();}
  }
  WebView preview;
@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
     case "save":{
      byte[] bytes=m.getString("text").getBytes("UTF-8");FileOutputStream out=state.startWrite();
      try{out.write(bytes);state.finishWrite(out);}catch(Exception e){state.failWrite(out);throw e;}break;}
-    case "fitData": case "shoePhoto":pool.execute(()->{try{reply(k,downloadMedia(m.getString("url"),a.equals("fitData")),"");}catch(Exception e){reply(k,"","無法取得跑鞋圖片");}});break;
+    case "fitData": case "shoePhoto":pool.execute(()->{try{reply(k,downloadMedia(m.getString("url"),a.equals("fitData")),"");}catch(Exception e){reply(k,"",a.equals("fitData")?"無法取得 FIT":"無法取得跑鞋圖片");}});break;
     case "net":pool.execute(()->{try{reply(k,net(m),"");}catch(Exception e){reply(k,"","無法連線");}});break;
     case "pkce":{String v=random();reply(k,new JSONObject().put("verifier",v).put("challenge",enc(MessageDigest.getInstance("SHA-256").digest(v.getBytes("UTF-8")))).put("state",random()),"");break;}
     case "secret":reply(k,secret(m),"");break;
