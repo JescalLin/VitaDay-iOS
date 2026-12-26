@@ -881,6 +881,27 @@
       .questCard .row .grow {min-width:110px}
       .questCard button {font-size:14px;min-height:44px}
       .questCard .line {margin:0}
+      .vitaProfile {background:linear-gradient(135deg,#22222b,#182e30);padding:18px}
+      .vitaProfile h2 {font-size:22px;margin:5px 0}
+      .vitaProfile .bar {color:#84e6d9;letter-spacing:1px}
+      .vitaProfile .cta {background:#8befdf}
+      .showBuddy {display:flex;justify-content:center;background:radial-gradient(ellipse,#36424b,transparent 70%);padding:10px}
+      .medalGrid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+      .medal {background:#262627;min-width:0;padding:10px 1px 12px;display:grid;justify-items:center;gap:4px;align-content:start}
+      .medal b {font-size:13px}
+      .medal small {font-size:11px;color:#ccc}
+      .medal svg {width:100%;max-width:74px}
+      .medal.locked svg {filter:grayscale(1);opacity:.48}
+      .medal.locked b {color:#aaa}
+      .pbTile {padding:14px;text-align:left;background:#242425;width:100%}
+      .pbTile strong {display:block;letter-spacing:.2px;font-size:24px;font-variant-numeric:tabular-nums}
+      .pbTile b {font-size:17px;color:#ffd272}
+      .pbTile small {margin-top:4px;line-height:1.4}
+      .pbTile>span {color:#999;font-size:20px}
+      .trackMap {display:block;width:100%;border-radius:12px;background:#151a1c}
+      .trackMap.mini {width:34%;max-width:160px;flex:none}
+      .grid button.chosen {background:#234b47;color:#9efff0}
+      @media(max-width:355px){.pbTile {padding:10px}.pbTile strong{font-size:21px}.medalGrid{gap:5px}.medal b{font-size:12px}}
     </style>
   </head>
   <body>
@@ -1016,6 +1037,7 @@
         projectWidget();
       }
       function closeBox() {
+        selectedRun=null;
         if ($("#reading") || draft) cancelRead();
         dlg.close();
         dlg.innerHTML = "";
@@ -1059,7 +1081,9 @@
         if (remember && view !== k) backstack.push(view);
         if(k==="water") drinkDate="";
         view = k;
+        if(k==="achievements") trophyTab="best";
         draw();
+        if(k==="achievements" && S.brand==="COROS" && S.recordUpdate!==today && (ios?N.connected:android && S.cdate)) refreshPR();
         window.scrollTo(0, 0);
       }
       function back() {
@@ -1075,7 +1099,7 @@
           record: "紀錄",
           train: "訓練",
           video: "跟練",
-          me: "我的",
+          me: "我的", achievements:"我的成就",
           power: "跑力與配速",
           plan: "備賽安排與多距離分析",
           gear: "裝備紀錄", load:"訓練量評估",
@@ -1405,7 +1429,7 @@
             if (!x.startTimeLocal || !x.activityId) continue;
             obj.activities["g" + hash(String(x.activityId))] = {
               day: x.startTimeLocal.slice(0, 10),
-              kind,
+              kind, title:x.activityName,
               gear: x.gearName || x.gear?.displayName,
               run: /running|treadmill|track_run/i.test(kind),
               sec: Math.round(x.duration || 0),
@@ -1669,7 +1693,7 @@
         ],
         redirect = "http://127.0.0.1:43123/callback",
         scope = "openid offline_access mcp.tools";
-      async function corosAndroid(from) {
+      async function corosAndroid(from,report=null,reportArgs={}) {
         const get = async (url, data, h = {}) =>
           JSON.parse(
             await request(
@@ -1812,11 +1836,16 @@
         let init = await call("initialize", {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "VitaDay", version: "1.21" },
+          clientInfo: { name: "VitaDay", version: "1.22" },
         });
         headers["MCP-Protocol-Version"] = init.protocolVersion;
         if (headers["Mcp-Session-Id"])
           await call("notifications/initialized", {});
+        if(report){
+          if(!["queryPersonalRecords","queryActivityFitFileDownloadUrls"].includes(report)) throw Error();
+          const result=await call("tools/call",{name:report,arguments:reportArgs});
+          return result.content.map(x=>x.text).join("\n");
+        }
         const range = (a, b) => ({
             startDate: a.replaceAll("-", ""),
             endDate: b.replaceAll("-", ""),
@@ -1944,6 +1973,12 @@
         );
       }
       function fileIn(mode, text) {
+        if(mode==="route"){
+          if(!selectedRun) return;
+          const xml=new DOMParser().parseFromString(text,"application/xml");
+          if(xml.querySelector("parsererror")) throw Error("請選擇 GPX 或 TCX 路線檔");
+          return saveTrack(selectedRun,xmlPoints(xml));
+        }
         if (mode === "shoes") return previewShoes(JSON.parse(text));
         if (mode === "tcx") {
           let doc = new DOMParser().parseFromString(text, "application/xml"),
@@ -1970,14 +2005,18 @@
               m = km(total("DistanceMeters") / 1000),
               s = Math.round(total("TotalTimeSeconds")),
               day = ymd(d);
-            if (
-              !m ||
-              !s ||
-              perDay(day).some(
-                ([, r]) => Math.abs(r.km - m) < 0.03 && Math.abs(r.sec - s) < 5,
-              )
-            )
+            if(!m || !s) continue;
+            const track=thinTrack(xmlPoints(x));
+            const match=perDay(day).find(([,r])=>Math.abs(r.km-m)<.03 && Math.abs(r.sec-s)<5);
+            if(match){
+              const ref=activityRef(...match);
+              if(track && !indoor(ref) && !routeOf(ref)){
+                (S.tracks??={})[ref.ref]=track;
+                n++;
+              }
               continue;
+            }
+            if(track) (S.tracks??={})["manual:tcx"+d.getTime()]=track;
             S.manual["tcx" + d.getTime()] = {
               day,
               km: m,
@@ -1990,7 +2029,7 @@
           if (!n) throw Error("沒有可新增的活動，請確認日期或重複紀錄");
           save();
           draw();
-          toast("已匯入 " + n + " 筆跑步");
+          toast("已匯入或補上路線 "+n+" 筆");
           return;
         }
         importCourse(JSON.parse(text));
@@ -3414,9 +3453,314 @@
             (list.some((x) => x.list) ? "，舊清單請點讀取影片" : ""),
         );
       }
-      function buddy(sleeping = false) {
+      function thinTrack(points){
+        const clean=[];
+        for(const [lat,lon] of points){
+          if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||(!lat&&!lon)) continue;
+          const pt=[+lat.toFixed(5),+lon.toFixed(5)],last=clean.at(-1);
+          if(!last||last[0]!==pt[0]||last[1]!==pt[1]) clean.push(pt);
+        }
+        if(clean.length<2) return null;
+        if(clean.length<=500) return clean;
+        return Array.from({length:500},(_,i)=>clean[Math.round(i*(clean.length-1)/499)]);
+      }
+      function xmlPoints(root){
+        const nodes=(el,key)=>[...el.getElementsByTagNameNS("*",key)];
+        const gpx=nodes(root,"trkpt"), route=gpx.length?gpx:nodes(root,"rtept");
+        const number=str=>str?.trim()?Number(str):NaN;
+        return route.length?route.map(x=>[number(x.getAttribute("lat")),number(x.getAttribute("lon"))]):
+          nodes(root,"Position").map(x=>["LatitudeDegrees","LongitudeDegrees"].map(k=>number(nodes(x,k)[0]?.textContent)));
+      }
+      // Read FIT record (global message 20) latitude and longitude in semicircles.
+      function fitPoints(bytes){
+        const bad=()=>{throw Error("FIT 格式錯誤")};
+        const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+        let pos=bytes[0];
+        if(bytes.length<12||pos<12||view.getUint32(8)!==0x2e464954) bad();
+        const end=pos+view.getUint32(4,true),defs=[],points=[];
+        if(end>bytes.length) bad();
+        while(pos<end){
+          const h=bytes[pos++],compressed=h&128,id=compressed?(h>>5)&3:h&15;
+          if(!compressed && (h&64)){
+            if(pos+5>end) bad();
+            pos++;
+            const little=bytes[pos++]===0,global=view.getUint16(pos,little);
+            pos+=2;
+            const count=bytes[pos++],fields=[];
+            for(let j=0;j<count;j++,pos+=3) fields.push({key:bytes[pos],size:bytes[pos+1]});
+            if(h&32){
+              const extra=bytes[pos++];
+              for(let j=0;j<extra;j++,pos+=3) fields.push({key:-1,size:bytes[pos+1]});
+            }
+            if(pos>end) bad();
+            defs[id]={little,global,fields};
+          } else {
+            const def=defs[id];
+            if(!def) bad();
+            const xy=[];
+            for(const {key,size} of def.fields){
+              if(compressed && key===253) continue;
+              if(!size || pos+size>end) bad();
+              if(def.global===20 && (key===0||key===1) && size===4){
+                const val=view.getInt32(pos,def.little);
+                if(val!==2147483647) xy[key]=val*180/2147483648;
+              }
+              pos+=size;
+            }
+            if(xy[0]!=null && xy[1]!=null) points.push(xy);
+          }
+        }
+        return points;
+      }
+      function trackSVG(track,small=false){
+        if(!track?.length) return "";
+        const lat=track.map(p=>p[0]),lon=track.map(p=>p[1]),left=Math.min(...lon),top=Math.max(...lat);
+        const ratio=Math.cos((top+Math.min(...lat))*Math.PI/360);
+        const w=(Math.max(...lon)-left)*ratio,h=top-Math.min(...lat);
+        const scale=Math.min(264/Math.max(w,.000001),158/Math.max(h,.000001));
+        const coords=track.map(([y,x])=>[(150+((x-left)*ratio-w/2)*scale).toFixed(1),(96+(top-y-h/2)*scale).toFixed(1)]);
+        const dot=([x,y],color)=>'<circle cx="'+x+'" cy="'+y+'" r="'+(small?9:5)+'" fill="'+color+'" stroke="white" stroke-width="2"/>';
+        return '<svg class="trackMap'+(small?' mini':'')+'" viewBox="0 0 300 192" role="img" aria-label="戶外跑步 GPS 路線">'+
+          '<path d="M0 48H300M0 96H300M0 144H300M50 0V192M100 0V192M150 0V192M200 0V192M250 0V192" stroke="#303637"/>'+
+          '<polyline points="'+coords.join(" ")+'" fill="none" stroke-width="'+(small?6:3.5)+'" stroke-linecap="round" stroke-linejoin="round" stroke="#d8fc40"/>'+
+          dot(coords[0],"#22cf70")+dot(coords.at(-1),"#ff4747")+
+          (small?"":'<text x="10" y="16" fill="#c9d0d1" font-size="11">↑ N</text>')+'</svg>';
+      }
+
+      const raceClasses=[["5K",5],["10K",10],["半馬",21.0975],["全馬",42.195]];
+      const corosLabel=key=>String(key).match(/^(?:cactivity-)?(\d+)$/)?.[1];
+      function activityRef(key,r){
+        const source=S.manual[key]===r?"manual":S.brand;
+        const label=source==="COROS"?corosLabel(key):null;
+        return {...r,key,source,label,ref:source+":"+(label||key)};
+      }
+      function runTitle(r){
+        return S.raceNames?.[r.ref] || r.title || r.kind || "跑步";
+      }
+      const indoor=r=>r.sport===101||/indoor|treadmill|室內|跑步機/i.test(r.kind||"");
+      const routeOf=r=>indoor(r)?null:S.tracks?.[r.ref];
+      const racePace=r=>r.km>0 && r.sec>0 ? clock(r.sec/r.km)+" /km" : "—";
+      function parsePR(text){
+        const rows=[];
+        for(const line of text.split("\n")){
+          const m=line.match(/^\s*(5\s*km|10\s*km|half marathon|(?:full )?marathon)\s*:\s*(\d+:\d\d(?::\d\d)?)\s*\((\d{4}-\d\d-\d\d)(?:,\s*activity\s+(\d+))?/i);
+          if(!m || !validDay(m[3])) continue;
+          const index=/^5/.test(m[1])?0:/^10/.test(m[1])?1:/^half/i.test(m[1])?2:3;
+          const sec=seconds(m[2]);
+          if(sec>0) rows.push({index,sec,day:m[3],label:m[4]});
+        }
+        return rows;
+      }
+      function recordsForRuns(){
+        const best=raceClasses.map(()=>null);
+        function offer(i,r,time,method){
+          if(!Number.isFinite(time)||time<=0||!validDay(r.day)||r.day>today) return;
+          if(!best[i] || time<best[i].time) best[i]={...r,time,method,index:i};
+        }
+        const runs=allRuns().map(([key,r])=>activityRef(key,r));
+        if(S.brand==="COROS") for(const p of S.corosPR||[]){
+          const found=p.label&&runs.find(x=>x.label===p.label);
+          const fallback={day:p.day,kind:"COROS 跑步",label:p.label,source:"COROS",
+            ref:"COROS:"+(p.label||p.day+"-"+p.index),km:raceClasses[p.index][1],sec:p.sec,summaryOnly:true};
+          offer(p.index,found||fallback,p.sec,"COROS 個人紀錄");
+        }
+        function compare(r,method){
+          raceClasses.forEach(([,target],i)=>{
+            // Whole efforts only. Allow over-distance GPS recordings, never scale the time.
+            if(+r.km>=Math.floor(target*100)/100 && +r.km<=target*1.03) offer(i,r,+r.sec,method);
+          });
+        }
+        for(const r of runs) compare(r,"整場用時");
+        for(const t of S.tests){
+          const match=runs.find(r=>r.day===t.day && Math.abs(r.km-t.km)<.03 && +r.sec===+t.sec);
+          compare(match||{...t,ref:"test:"+t.day+":"+t.km+":"+t.sec,source:"全力實績",kind:"比賽或測驗"},"全力實績");
+        }
+        return best;
+      }
+      let refreshingPR=false;
+      async function refreshPR(){
+        if(refreshingPR || S.brand!=="COROS") return;
+        refreshingPR=true;
+        draw();
+        try {
+          const raw=ios?await rpc("personalRecords"):await corosAndroid(today,"queryPersonalRecords",{sport:"run"});
+          const records=parsePR(raw);
+          if(!records.length) throw Error();
+          S.corosPR=records;
+          S.recordUpdate=today;
+          save();
+          toast("已更新 COROS 跑步紀錄");
+        } catch {toast("無法更新 COROS，已保留原紀錄。請確認手錶連結。");}
+        finally {refreshingPR=false;if(view==="achievements"&&!dlg.open) draw();}
+      }
+      function bestView(best){
+        return card(head("最快紀錄",tag(brand()))+sub("點成績查看場次、配速與路線。")+
+          best.map((r,i)=>r?btn('<div class="grow"><b>'+raceClasses[i][0]+'</b><strong>'+clock(r.time)+'</strong>'+
+            sub(r.day+" · "+runTitle(r))+sub(r.method)+'</div>'+trackSVG(routeOf(r),true)+'<span>›</span>',"bestRun",i,"pbTile row"):
+            row("<b>"+raceClasses[i][0]+"</b>",sub("尚無成績"))).join("")+
+          (S.brand==="COROS"?btn(refreshingPR?"更新中…":"更新 COROS 個人紀錄","refreshPR","","ghost")+
+            (S.recordUpdate?sub("上次更新 "+S.recordUpdate):""):"")+
+          sub("比較手錶個人紀錄、全力實績及同距離整場用時。整場距離可多 3%，半馬與全馬下限取至小數第二位。不用平均配速推算分段。")+
+          btn("查看跑步活動","go","record"));
+      }
+      function runListTile([key,x]){
+        const r=activityRef(key,x);
+        return btn('<div class="grow"><b>'+km(x.km)+' km</b>'+sub(clock(x.sec)+"　"+racePace(x))+
+          sub(x.day.slice(5).replace("-","/")+" · "+runTitle(r))+'</div>'+trackSVG(routeOf(r),true)+'<span>›</span>',"runInfo",key,"row pbTile");
+      }
+      function monthActivity(m){
+        const runs=allRuns().filter(([,r])=>r.day.startsWith(m));
+        return card(head("跑步活動 · "+m.replace("-"," / "),tag(km(sum(runs.map(([,r])=>+r.km)))+" km"))+
+          sub(runs.length+" 次跑步　·　"+clock(sum(runs.map(([,r])=>+r.sec||0))))+
+          (runs.map(runListTile).join("") || sub("這個月沒有跑步活動。"))+
+          row(btn("手動新增","manual",today),btn("連結手錶或匯入 TCX","go","watch","ghost")));
+      }
+      let selectedRun=null;
+      function showRun(r){
+        if(!r) return;
+        selectedRun=r;
+        const route=routeOf(r);
+        const pb=r.index!=null?row("<b>"+raceClasses[r.index][0]+" 最快</b>",tag(clock(r.time)))+
+          sub(r.method+" · "+racePace({km:raceClasses[r.index][1],sec:r.time})):"";
+        modal(r.index!=null?"個人最佳":"跑步活動",head(esc(runTitle(r)),btn("命名","nameRun","","ghost"))+
+          sub(r.day+" · "+(r.source==="manual"?"匯入或補登":r.source))+pb+
+          (r.summaryOnly?sub("本機尚未同步這場活動。"+(r.label?"活動編號 "+r.label:"")):
+            row("<b>全程 "+km(r.km)+" km</b>",clock(r.sec)+"　"+racePace(r)))+
+          (indoor(r)?sub("室內跑步沒有戶外路線。"):route?
+            trackSVG(route,false)+sub("北方朝上　·　綠色起點　·　紅色終點")+
+            (ios?btn("開啟街道地圖","streetMap","","cta"):"")+btn("移除本機路線","removeTrack","","ghost"):
+            sub("還沒有 GPS 軌跡，可匯入這場活動的路線。")+
+            (r.label && !r.summaryOnly && [100,102,103].includes(r.sport)?
+              btn("從 COROS 下載此場 FIT 並顯示路線","requestFit","","cta"):"")+
+            btn("匯入 GPX 或 TCX 路線","file","route"))+
+          btn("查看當日安排","day",r.day));
+      }
+      function saveTrack(r,points){
+        if(!r||indoor(r)) throw Error("這筆活動無法附加戶外路線");
+        const track=thinTrack(points);
+        if(!track) throw Error("檔案中沒有可用的 GPS 路線");
+        (S.tracks??={})[r.ref]=track;
+        save();draw();
+        if(selectedRun===r) showRun(r);
+      }
+      async function getFit(r){
+        if(!r.label || indoor(r)) return;
+        modal("下載活動路線",sub("正在讀取 COROS FIT 檔…"));
+        try {
+          const raw=ios?await rpc("fitLink",{label:r.label,sport:r.sport}):
+            await corosAndroid(today,"queryActivityFitFileDownloadUrls",{labelId:r.label,sportType:r.sport});
+          const url=raw.match(/https:\/\/[^\s<>"'，]+/i)?.[0]?.replace(/[).,]+$/,"");
+          if(!url) throw Error();
+          if(selectedRun!==r || !dlg.open) return;
+          const data=await rpc("fitData",{url});
+          const binary=atob(data);
+          const bytes=new Uint8Array(binary.length);
+          for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+          const points=fitPoints(bytes);
+          if(selectedRun===r && dlg.open) saveTrack(r,points);
+        } catch {
+          if(selectedRun===r && dlg.open) modal("未取得 GPS 路線",
+            sub("請檢查 COROS 授權、下載額度及戶外定位，也可改匯入 GPX 或 TCX。")+btn("返回活動","showSelected"));
+        }
+      }
+
+      const levelOf = points=>Math.min(250,1+Math.floor(Math.max(0,points)/500));
+      const levelBar = points=>bar(levelOf(points)===250?1:points%500/500);
+      const levelText = points=>levelOf(points)===250?"已達最高等級":"距升級 "+(500-points%500)+" XP";
+      const tiers=[[1,"橘光新手"],[2,"晨跑髮帶"],[5,"清風跑帽"],[10,"疾速墨鏡"],[20,"山林探險家"],
+        [35,"海風水手"],[50,"極光飛行員"],[75,"花冠跑者"],[100,"百級王者"],[150,"星空法師"],[200,"光翼領航員"],[250,"日耀傳奇"]];
+      const tierFor=lv=>tiers.filter(([n])=>lv>=n).at(-1);
+      function outfit(lv){
+        const n=tierFor(lv)[0], color="hsl("+((lv*37+140)%360)+",80%,68%)";
+        const hat='<path d="M47 51Q88 8 132 48L131 54Q87 40 47 56Z"/>';
+        const wings='<path d="M49 53Q18 50 16 22Q27 30 39 31L32 20Q58 23 62 49M128 53Q160 50 161 22L139 31L146 20Q119 23 117 49" fill="#ddf9ff"/>';
+        const crown='<path d="M59 42L51 10L76 26L90 4L105 26L129 10L120 43Q90 34 59 42Z" fill="#ffcf54" stroke="#ffac32" stroke-width="2"/><path d="M90 16L97 26L90 35L83 26Z"/>';
+        let art="";
+        if(n===2) art='<path d="M48 49Q89 37 132 49L132 59Q89 48 48 59Z"/><path d="M49 50L25 37L31 53L18 61L50 57Z"/>';
+        if(n===5||n===10) art=hat+'<path d="M62 49Q78 39 115 46Q157 46 140 55L79 56Z" fill="#e6fffb"/>';
+        if(n===10||n===50) art+='<path d="M47 64H82L79 75Q63 93 50 75ZM97 64H132L129 75Q113 93 100 75Z" fill="#242841" stroke="#8de4ff" stroke-width="3"/><path d="M80 66H99" stroke="#242841" stroke-width="4"/>';
+        if(n===20) art='<path d="M44 49L63 21L82 26L111 17L133 52Z" fill="#c7b079"/><ellipse cx="89" cy="49" rx="61" ry="8"/>';
+        if(n===35) art='<path d="M54 51L41 23L86 32L137 20L123 50Z" fill="white"/><rect x="52" y="40" width="74" height="12" rx="6"/>';
+        if(n===50||n===200||n===250) art+=wings+hat;
+        if(n===75) art+=[53,71,89,107,125].map((x,i)=>'<circle cx="'+x+'" cy="'+(38+Math.abs(2-i)*5)+'" r="11" fill="'+(i%2?color:"#fff0f8")+'"/><circle cx="'+x+'" cy="'+(38+Math.abs(2-i)*5)+'" r="4" fill="#ffb349"/>').join("");
+        if(n===150) art='<path d="M38 53L76 6L117 3L102 18L136 53Z" fill="#9374f9"/><ellipse cx="88" cy="51" rx="56" ry="6"/><use href="#shine" x="82" y="28" fill="white"/>';
+        if(n===100||n===250) art+=crown;
+        return '<g fill="'+color+'">'+art+'</g>';
+      }
+      function vitaPanel(){
+        const points=xp(),lv=levelOf(points),next=tiers.find(([n])=>n>lv);
+        return '<section class="stack vitaProfile">'+row('<div class="bar">VITA　LV '+lv+' / 250</div><h2>'+tierFor(lv)[1]+
+          '</h2>'+sub(points.toLocaleString()+" XP　·　"+levelText(points)),buddy(false,lv,"closet"))+
+          levelBar(points)+row(sub(next?"LV "+next[0]+" 解鎖「"+next[1]+"」":"已解鎖全部造型"),btn("造型圖鑑","closet","","ghost"))+
+          btn("我的成就　›","go","achievements","cta")+sub("個人最佳　·　勳章　·　任務歷程")+"</section>";
+      }
+      function closet(which){
+        const current=levelOf(xp()),lv=+which||current;
+        modal("VITA 造型圖鑑",'<div class="showBuddy">'+buddy(false,lv,"close")+'</div>'+
+          head(tierFor(lv)[1],tag("LV "+lv))+
+          sub("每 500 XP 升一級，最高 250 級。到達里程碑會自動換裝。")+
+          '<div class="grid">'+tiers.map(([n,name])=>btn("LV "+n+"　"+name+sub(n>current?"尚未解鎖":n===tierFor(current)[0]?"使用中":"已解鎖"),"closet",n,n===tierFor(lv)[0]?"chosen":"")).join("")+"</div>");
+      }
+      function finishQuest(m,q,status) {
+        (S.questHistory??=[]).push({id:m.id,title:m.title,start:q.start,end:today,source:q.source,
+          status,progress:questProgress(m),reward:status==="claimed"?m.reward:0});
+      }
+      function questHistory(){
+        const rows=[...(S.questHistory||[])];
+        const seen=new Set(rows.filter(x=>x.status==="claimed").map(x=>x.id+":"+x.end));
+        for(const [end,awards] of Object.entries(S.questAwards||{})){
+          for(const [id,reward] of Object.entries(awards)) if(!seen.has(id+":"+end))
+            rows.push({id,end,reward,status:"claimed"});
+        }
+        for(const [id,q] of Object.entries(S.quests||{})){
+          const m=missions.find(x=>x.id===id);
+          if(m) rows.push({id,start:q.start,source:q.source,status:"active",progress:questProgress(m)});
+        }
+        return rows.reverse().sort((a,b)=>Number(!b.end)-Number(!a.end)||(b.end||b.start).localeCompare(a.end||a.start));
+      }
+      function missionHistoryView(history){
+        return card(head("任務歷程",tag(history.length+" 次"))+
+          (history.map(h=>{
+            const m=missions.find(x=>x.id===h.id), complete=h.status==="claimed";
+            const status=complete?"已領取 +"+h.reward+" XP":h.end?"已放棄":h.progress>=m.target?"待領取":"進行中";
+            return '<div class="sep">'+row("<b>"+esc(h.title||m?.title||h.id)+"</b>",tag(status))+
+              sub([h.start&&h.start+" 接取",h.end&&h.end+(complete?" 完成":" 放棄"),h.source].filter(Boolean).join(" · "))+
+              (m&&h.progress!=null?bar(h.progress/m.target)+sub(h.progress+" / "+m.target+" "+m.unit):"")+"</div>";
+          }).join("")||sub("尚未接過跑步任務。"))+
+          (S.features.boost?btn("前往升級加成","go","boost","cta"):sub("可在「我的」重新開啟升級加成。")));
+      }
+      function medals(best,history){
+        const lv=levelOf(xp()),kmTotal=sum(allRuns().map(([,x])=>+x.km));
+        const claims=history.filter(h=>h.status==="claimed").length;
+        const videos=sum(S.lessons.map(x=>Object.values(x.done||{}).filter(Boolean).length));
+        return [
+          ...raceClasses.map(([name],i)=>[name+" 完賽","留下 "+name+" 成績",best[i]?1:0,1,name]),
+          ...[10,100,500,1000].map(n=>[n+" 公里","累積跑量",km(kmTotal),n,"KM"]),
+          ...[1,10,50].map(n=>["挑戰 "+n+" 次","領取任務獎勵",claims,n,"XP"]),
+          ["跟練達人","完成影片",videos,10,"▶"],
+          ...tiers.slice(1).map(([n,name])=>[name,"升到 LV "+n,lv,n,"LV"+n])
+        ];
+      }
+      function medalCell([title,desc,value,target,mark],index){
+        const win=value>=target, colors=["#ffbb54","#50ded2","#ab9bff","#f783a2"],color=colors[index%4];
+        return '<button class="medal '+(win?"":"locked")+'" style="--metal:'+color+'" data-k="medal" data-v="'+index+'">'+
+          '<svg viewBox="0 0 84 84" aria-hidden="true"><path d="M16 3H35L55 33H32Z" fill="#5b78d6"/><path d="M68 3H49L29 33H52Z" fill="#a6c5ff"/>'+
+          '<path d="M42 20L70 36V65L42 81L14 65V36Z" fill="var(--metal)"/><circle cx="42" cy="50" r="23" fill="#171722" stroke="#ffffffa0" stroke-width="2"/>'+
+          '<text x="42" y="55" fill="var(--metal)" text-anchor="middle" font-weight="900" font-size="'+(mark.length>=5?12:15)+'">'+mark+'</text></svg>'+
+          '<b>'+title+'</b>'+sub(win?"已獲得":value+" / "+target)+'</button>';
+      }
+      let trophyTab="best";
+      function achievements(){
+        const best=recordsForRuns(),history=questHistory(),badges=medals(best,history),count=badges.filter(x=>x[2]>=x[3]).length;
+        const options=[["best","個人最佳"],["medals","勳章 "+count],["quests","任務歷程"]];
+        return '<div class="segments">'+options.map(([key,name])=>btn(name,"trophyTab",key,trophyTab===key?"chosen":"")).join("")+"</div>"+
+          (trophyTab==="best"?bestView(best):trophyTab==="quests"?missionHistoryView(history):
+            card(head("勳章收藏",tag(count+" / "+badges.length))+'<div class="medalGrid">'+badges.map(medalCell).join("")+'</div>'));
+      }
+
+      function buddy(sleeping = false, lv=levelOf(xp()), action="tip") {
         const nap = sleeping && tipIndex % 4 !== 2 && tipIndex % 4 !== 3;
-        return `<button type="button" class="buddy" data-k="tip" aria-label="點橘色小海獺換個建議"><svg viewBox="0 0 174 146" role="img" aria-label="橘色小海獺">
+        return `<button type="button" class="buddy" data-k="${action}" aria-label="VITA ${tierFor(lv)[1]}"><svg viewBox="0 0 174 146" role="img" aria-label="橘色小海獺">
  <defs>
  <linearGradient id="citrus" x2=".15" y2="1"><stop stop-color="#ffc76d"/><stop offset=".62" stop-color="#ff9846"/><stop offset="1" stop-color="#fb7233"/></linearGradient>
  <linearGradient id="paw" x2=".3" y2="1"><stop stop-color="#ff792a"/><stop offset="1" stop-color="#df461a"/></linearGradient>
@@ -3433,6 +3777,7 @@
  ${nap ? '<path d="M54 71Q59 76 64 71M115 71Q120 76 125 71" fill="none" stroke="#211548" stroke-width="3.3" stroke-linecap="round"/><ellipse cx="90" cy="92" rx="3" ry="2.3" fill="none" stroke="#ab5239" stroke-width="2"/>' : '<g fill="#211548" class="blink"><rect x="61" y="68" width="4.6" height="8" rx="2.3"/><rect x="114" y="68" width="4.6" height="8" rx="2.3"/></g><path d="M90 82Q90 90 84 89M90 82Q90 90 96 89" fill="none" stroke="#8d4336" stroke-width="2.3" stroke-linecap="round"/>'}
  <path d="M77 78C80 63 99 63 103 78C106 88 74 88 77 78Z" fill="#24184f"/>
  ${nap ? '<g class="bubble"><path d="M82 80C67 77 76 62 64 61C51 60 50 81 65 82Q74 83 82 80" fill="#7acbff"/><path d="M60 68Q58 73 64 75" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/></g>' : ""}
+ ${outfit(lv)}
  </g>
  ${nap ? "" : '<ellipse cx="57" cy="107" rx="13" ry="23" transform="rotate(18 57 107)" fill="url(#paw)"/><g class="wave"><ellipse cx="135" cy="96" rx="13" ry="26" transform="rotate(22 135 96)" fill="url(#paw)"/></g>'}
  </g></g>
@@ -3534,9 +3879,11 @@
         } else if (action==="claimQuest" && active && questProgress(m)>=m.target) {
           S.questAwards??={};
           (S.questAwards[today]??={})[key]=m.reward;
+          finishQuest(m,active,"claimed");
           delete S.quests[key];
           toast("完成「"+m.title+"」　+"+m.reward+" XP");
         } else if (action==="dropQuest" && active) {
+          finishQuest(m,active,"dropped");
           delete S.quests[key];
         } else return;
         commit();
@@ -3562,9 +3909,9 @@
           [0,1,2].map(i=>btn((S.boost?.[today]?.includes(i)?"✓ ":"○ ")+
             tasks[(Math.floor(Date.parse(today)/864e5)+i*2)%7],"task",i)).join("")+
             (ios?btn("管理 66 天健康計畫","native","boost","ghost"):"");
-        return card(row('<div class="bar">VITA　·　LV '+(1+Math.floor(level/500))+'</div>'+
+        return card(row('<div class="bar">VITA　·　LV '+levelOf(level)+'</div>'+
           "<h2>今日 +"+todayXP()+" XP</h2>"+sub("任務獎勵 +"+earned+" XP"),buddy())+
-          bar(level%500/500)+sub("累計 "+level+" XP　·　距升級 "+(500-level%500)+" XP"))+
+          levelBar(level)+sub("累計 "+level+" XP　·　"+levelText(level))+btn("查看成就","go","achievements","ghost"))+
           card(head("跑步任務",tag("額外 XP"))+
             sub("先接任務，再同步跑步或補登。可分天進行，同一任務每天可領一次。")+
             missions.map(missionRow).join('<div class="sep"></div>'))+
@@ -3852,7 +4199,7 @@
           tips = info();
         const cards=progressCards();
         cards.coach=
-          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${1 + Math.floor(level / 500)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1)}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${bar((level % 500) / 500)}${row(sub("今日 +" + todayXP() + " XP　·　距升級 " + (500 - (level % 500))), btn("今日安排 →", "day", today, "cta"))}</section>`;
+          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${levelOf(level)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1)}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${levelBar(level)}${row(sub("今日 +" + todayXP() + " XP　·　" + levelText(level)), btn("今日安排 →", "day", today, "cta"))}</section>`;
         cards.week=card(
             head("本週訓練", tag(weekly + " km")) +
               '<div class="week">' +
@@ -3958,12 +4305,7 @@
               dayPreview(dateFocus),
           ) +
           card(goalStatus()+btn(monthlyGoal()?"修改月目標":"設定月目標","goal")) +
-          chart() +
-          card(
-            head("近期活動", btn("手動新增", "manual", today)) +
-              allRuns().slice(0, 20).map(runRow).join("") +
-              tap("連結手錶或匯入 TCX", "go", "watch"),
-          )
+          monthActivity(m) + chart()
         );
       }
       function dayView() {
@@ -4094,7 +4436,7 @@
       }
       const toolName = { water: "飲水", supp: "保健品", boost: "升級加成" };
       function me() {
-        return (
+        return vitaPanel()+(
           card(
             head("偏好設定") +
               tap(brand() + " · 手錶與健康資料", "go", "watch") +
@@ -4129,7 +4471,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.21 (26)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
+                "VitaDay · 1.22 (27)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
               ),
           )
         );
@@ -4353,7 +4695,7 @@
         let tabs = ["home","record","train","water","boost","me"].filter(k=>S.features[k]!==false),
           active = tabs.includes(view)
             ? view
-            : ["video","play"].includes(view)
+            : view==="achievements"?"me": ["video","play"].includes(view)
               ? "train"
               : ["day", "body"].includes(view)
                 ? "record"
@@ -4371,7 +4713,7 @@
             record,
             train,
             video,
-            me,
+            me, achievements,
             power,
             plan: cycle,
             gear,
@@ -4418,6 +4760,33 @@
             return back();
           case "go":
             return go(v);
+          case "closet": return closet(v);
+          case "trophyTab": trophyTab=v; return draw();
+          case "refreshPR": return refreshPR();
+          case "bestRun": return showRun(recordsForRuns()[+v]);
+          case "runInfo": {
+            const run=S.manual[v]||db().activities[v];
+            if(run) showRun(activityRef(v,run));
+            return;
+          }
+          case "showSelected":return showRun(selectedRun);
+          case "streetMap":return send("streetMap",{points:routeOf(selectedRun)});
+          case "requestFit":
+            return modal("下載此場 FIT？",sub("使用一次 COROS FIT 匯出額度。只在手機保留這場的 GPS 路線。")+
+              btn("下載並繪製路線","getFit","","cta")+btn("取消","showSelected"));
+          case "getFit": return getFit(selectedRun);
+          case "removeTrack":
+            return modal("移除本機路線？",sub("保留跑步紀錄與原始手錶資料。")+
+              btn("確認移除","clearTrack","","danger")+btn("取消","showSelected"));
+          case "clearTrack":
+            delete S.tracks[selectedRun.ref];save();draw();return showRun(selectedRun);
+          case "nameRun":
+            return modal("場次名稱",form("runName",field("title","賽事或活動",S.raceNames?.[selectedRun.ref]||"","text",
+              'maxlength=80 placeholder="留空使用原活動名稱"'))+btn("取消","showSelected"));
+          case "medal": {
+            const [title,desc,val,target]=medals(recordsForRuns(),questHistory())[+v];
+            return modal(title,head(desc,tag(val>=target?"已獲得":"未解鎖"))+bar(val/target)+sub(val+" / "+target));
+          }
           case "sortHome": return sortHome();
           case "toggleCard":
             toggleCard(v);
@@ -4588,7 +4957,9 @@
             let [a, b] = JSON.parse(v);
             if (a === "delMeasure")
               S.reports[view] = S.reports[view].filter((x) => x.id !== b);
-            if (a === "delRun") delete S.manual[b];
+            if (a === "delRun") {
+              delete S.manual[b];delete S.tracks?.["manual:"+b];delete S.raceNames?.["manual:"+b];
+            }
             if (a === "delLesson") {
               S.lessons = S.lessons.filter((x) => x.id !== b);
               if (view === "play") view = "video";
@@ -4713,6 +5084,10 @@
           b = Object.fromEntries(formData),
           k = f.dataset.form,
           v = f.dataset.v;
+        if(k==="runName"){
+          (S.raceNames??={})[selectedRun.ref]=b.title.trim();
+          save();draw();return showRun(selectedRun);
+        }
         if (k==="monthGoal") {
           const goal=Number(b.target);
           if (!Number.isInteger(goal) || goal<1 || goal>4000) throw Error("請輸入 1 至 4000 的整數");

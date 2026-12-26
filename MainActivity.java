@@ -103,7 +103,7 @@ public class MainActivity extends Activity {
   return new String(c.doFinal(dec(both[1])),"UTF-8");
  }
  // Decode a bounded thumbnail without passing watch credentials or raw web content to the UI.
- static String shoePhoto(String address)throws Exception{
+ static String downloadMedia(String address,boolean fit)throws Exception{
   URL url=new URL(address);
   final int limit=8*1024*1024;
   for(int hop=0;hop<=3;hop++){
@@ -117,7 +117,7 @@ public class MainActivity extends Activity {
     c.setUseCaches(false);
     c.setConnectTimeout(8000);
     c.setReadTimeout(10000);
-    c.setRequestProperty("Accept","image/*");
+    c.setRequestProperty("Accept",fit?"*/*":"image/*");
     int status=c.getResponseCode();
     if(status==301 || status==302 || status==303 || status==307 || status==308){
      url=new URL(url,c.getHeaderField("Location"));
@@ -132,6 +132,11 @@ public class MainActivity extends Activity {
       if(data.size()+n>limit)throw new IOException();
       data.write(block,0,n);
      }
+    }
+    if(fit){
+     byte[] raw=data.toByteArray();
+     if(raw.length<=12 || raw[8]!='.' || raw[9]!='F' || raw[10]!='I' || raw[11]!='T')throw new IOException();
+     return android.util.Base64.encodeToString(raw,android.util.Base64.NO_WRAP);
     }
     android.graphics.ImageDecoder.Source src=android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data.toByteArray()));
     android.graphics.Bitmap image=android.graphics.ImageDecoder.decodeBitmap(src,(decoder,info,source)->{
@@ -216,7 +221,7 @@ public class MainActivity extends Activity {
     case "save":{
      byte[] bytes=m.getString("text").getBytes("UTF-8");FileOutputStream out=state.startWrite();
      try{out.write(bytes);state.finishWrite(out);}catch(Exception e){state.failWrite(out);throw e;}break;}
-    case "shoePhoto":pool.execute(()->{try{reply(k,shoePhoto(m.getString("url")),"");}catch(Exception e){reply(k,"","無法取得跑鞋圖片");}});break;
+    case "fitData": case "shoePhoto":pool.execute(()->{try{reply(k,downloadMedia(m.getString("url"),a.equals("fitData")),"");}catch(Exception e){reply(k,"","無法取得跑鞋圖片");}});break;
     case "net":pool.execute(()->{try{reply(k,net(m),"");}catch(Exception e){reply(k,"","無法連線");}});break;
     case "pkce":{String v=random();reply(k,new JSONObject().put("verifier",v).put("challenge",enc(MessageDigest.getInstance("SHA-256").digest(v.getBytes("UTF-8")))).put("state",random()),"");break;}
     case "secret":reply(k,secret(m),"");break;

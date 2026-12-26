@@ -590,6 +590,10 @@ private struct VitaDayVersionView: View {
             Section {
                 LabeledContent("VitaDay", value: Self.displayVersion)
             }
+            Section("第 22 版 · 2026 年 12 月 26 日") {
+                Label("我的成就整合 250 級 VITA、造型、勳章與跑步任務歷程。",systemImage:"medal")
+                Label("點個人最佳查看場次、成績來源與戶外路線。",systemImage:"map")
+            }
             Section("第 21 版 · 2026 年 12 月 26 日") {
                 Label("手錶同步跑步後會自動打卡，包含過去的跑步紀錄。", systemImage:"checkmark.circle")
                 Label("長按首頁卡片可拖曳排序，點編輯可隱藏或恢復。", systemImage:"hand.draw")

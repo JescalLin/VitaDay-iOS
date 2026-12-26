@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import MapKit
 
 struct VitaSportRoot: View {
     let delegate: RitualAppDelegate
@@ -34,6 +35,17 @@ struct VitaSportRoot: View {
     }
     @ViewBuilder private var contents: some View {
         switch bridge.panel {
+        case "streetMap":
+            let path = bridge.routePoints
+            Map {
+                MapPolyline(coordinates:path).stroke(.black.opacity(0.8), lineWidth:7)
+                MapPolyline(coordinates:path).stroke(.yellow, lineWidth:4)
+                if let start = path.first { Marker("起點", coordinate:start).tint(.green) }
+                if let end = path.last { Marker("終點", coordinate:end).tint(.red) }
+            }
+            .mapStyle(.standard(emphasis:.muted))
+            .mapControls { MapCompass(); MapScaleView() }
+            .navigationTitle("跑步路線").navigationBarTitleDisplayMode(.inline)
         case "coros": COROSTrainingView()
         case "presets": DrinkPresetsView()
         case "drinkReminder": ReminderSettingsView(center: store.reminders)

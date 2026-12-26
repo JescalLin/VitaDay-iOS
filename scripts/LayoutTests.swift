@@ -40,6 +40,23 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
           check(!document.querySelector("[data-home=week]"),"card still present");
           act("sortHome"); act("toggleCard","week"); closeBox();
           check(document.querySelector("#homeList").firstElementChild.dataset.home==="week","order lost");
+          const demo={km:5,day:today,sec:1520,run:true,kind:"Outdoor run"};
+          db().activities.sample=demo;
+          act("runInfo","sample");
+          fileIn("route",'<gpx><trk><trkseg><trkpt lat="10" lon="15"/><trkpt lat="10.1" lon="15.3"/></trkseg></trk></gpx>');
+          check(dlg.querySelector("polyline"),"route missing");
+          closeBox();
+          for(const width of [320,375,393,430]){
+            page.style.width=width+"px";
+            go("me");
+            check(page.querySelector(".vitaProfile"),"VITA profile");
+            go("achievements");
+            for(const subpage of ["best","medals","quests"]){
+              act("trophyTab",subpage);
+              check(page.scrollWidth<=width+1,subpage+" width "+width);
+              if(subpage==="best") check(page.querySelector(".trackMap.mini"),"best route missing");
+            }
+          }
           return "PASS";
         })()
         """
@@ -48,7 +65,7 @@ final class LayoutCheck: NSObject, WKNavigationDelegate {
                 print("Layout failure", error as Any)
                 exit(1)
             }
-            print("WebKit passed: dates at 320/375/393/430, reorder and visibility")
+            print("WebKit passed: dates at 320/375/393/430, reorder, visibility, achievements and GPS")
             exit(0)
         }
     }

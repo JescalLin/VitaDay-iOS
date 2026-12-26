@@ -3,23 +3,24 @@ import WebKit
 import WidgetKit
 import UniformTypeIdentifiers
 import ImageIO
+import MapKit
 
-// This unauthenticated image-only channel is independent of the watch API transport.
-private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
+// An isolated GET session without credentials. Only validated images or FIT data can be returned.
+private final class MediaLoader: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil) // Check each redirect before following it.
     }
 
-    static func load(_ address: String) async throws -> String {
+    static func load(_ address: String, fit: Bool = false) async throws -> String {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 8
         config.timeoutIntervalForResource = 18
-        let session = URLSession(configuration: config, delegate: ShoeImageLoader(), delegateQueue: nil)
+        let session = URLSession(configuration: config, delegate: MediaLoader(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var target = URL(string: address)
         let limit = 8 * 1024 * 1024
@@ -30,7 +31,7 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
                   !host.hasSuffix(".localhost"), host.last?.isLetter == true,
                   !host.contains(":") else { throw URLError(.badURL) }
             var req = URLRequest(url: url)
-            req.setValue("image/*", forHTTPHeaderField: "Accept")
+            req.setValue(fit ? "*/*" : "image/*", forHTTPHeaderField: "Accept")
             let (bytes, response) = try await session.bytes(for: req)
             guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             if [301,302,303,307,308].contains(http.statusCode),
@@ -45,6 +46,12 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
             for try await byte in bytes {
                 guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
                 data.append(byte)
+            }
+            if fit {
+                guard data.count > 12, data[8..<12].elementsEqual(".FIT".utf8) else {
+                    throw URLError(.cannotDecodeContentData)
+                }
+                return data.base64EncodedString()
             }
             let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
                 kCGImageSourceCreateThumbnailWithTransform:true, kCGImageSourceThumbnailMaxPixelSize:640]
@@ -72,6 +79,7 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
     weak var store: Store?
     private var pendingWater = false
     private var pendingBoost = false
+    var routePoints = [CLLocationCoordinate2D]()
     var ready = false
     var source = "COROS"
     var prefs = [String:Bool]()
@@ -229,11 +237,38 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
                 script("response",[key,"","無法儲存月目標"]); return
             }
             script("response",[key,amount])
-        case "shoePhoto":
+        case "streetMap":
+            guard let points = value["points"] as? [[Double]], (2...500).contains(points.count) else { return }
+            let path = points.compactMap { p -> CLLocationCoordinate2D? in
+                guard p.count == 2 else { return nil }
+                let coord = CLLocationCoordinate2D(latitude:p[0], longitude:p[1])
+                return CLLocationCoordinate2DIsValid(coord) ? coord : nil
+            }
+            guard path.count >= 2 else { return }
+            routePoints = path
+            panel = "streetMap"
+        case "personalRecords", "fitLink":
+            let request: COROSReport
+            if action == "personalRecords" {
+                request = COROSReport("跑步個人紀錄","queryPersonalRecords",["sport":"run"])
+            } else {
+                guard let label = value["label"] as? String, let sport = value["sport"] as? Int,
+                      [100,102,103].contains(sport), !label.isEmpty, label.allSatisfy({ $0.isNumber }),
+                      store?.plan.corosTraining.completed.contains(where:{ $0.id == "activity-"+label && $0.sportType == sport }) == true
+                else { script("response",[key,"","無此場活動"]); return }
+                request = COROSReport("單場 FIT","queryActivityFitFileDownloadUrls",["labelId":label,"sportType":sport])
+            }
+            Task {
+                do {
+                    let text = try await COROSClient.report(request)
+                    script("response",[key,text])
+                } catch { script("response",[key,"","無法取得 COROS 資料"]) }
+            }
+        case "fitData", "shoePhoto":
             let address = value["url"] as? String ?? ""
             Task {
                 do {
-                    let photo = try await ShoeImageLoader.load(address)
+                    let photo = try await MediaLoader.load(address, fit:action == "fitData")
                     script("response",[key,photo])
                 } catch { script("response",[key,"","無法取得跑鞋圖片"]) }
             }
