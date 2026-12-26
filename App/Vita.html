@@ -868,6 +868,19 @@
       .quickDrink {padding:14px;background:#182833;text-align:left;overflow-wrap:anywhere}
       .quickDrink small {color:#7acaff;margin-top:4px}
       .drinkEntry {overflow-wrap:anywhere}
+      .week button[data-k=focus] {-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+      .week button[data-k=focus], [data-home=week] .week button {position:relative}
+      .week .vid {position:absolute;left:3px;top:2px;font-size:9px}
+      .week button small {white-space:nowrap;font-size:clamp(9px,2.6vw,11px)}
+      .dayPeek {padding:14px;border-radius:14px;background:#272728;gap:9px;overflow-wrap:anywhere}
+      .dayPeek small {line-height:1.5}
+      nav button {min-width:0;font-size:clamp(11px,3vw,12px);white-space:nowrap}
+      .questBadge {color:#ffba79;font-weight:800;font-size:14px}
+      .questCard .line i {background:var(--m)}
+      .questCard .row {gap:8px;flex-wrap:wrap}
+      .questCard .row .grow {min-width:110px}
+      .questCard button {font-size:14px;min-height:44px}
+      .questCard .line {margin:0}
     </style>
   </head>
   <body>
@@ -1084,6 +1097,7 @@
         "M3 8h4v8H3zM17 8h4v8h-4zM7 12h10M1 10v4m22-4v4",
         "M12 2Q5 10 5 14a7 7 0 0 0 14 0Q19 10 12 2zM8 14q0 3 3 4",
         "M4 21a8 8 0 0 1 16 0M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+        "M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z",
       ];
       const ico = (i) =>
         `<svg width="23" height="23" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="${icons[i]}"/></svg>`;
@@ -1545,7 +1559,7 @@
       }
       function refresh(native = N) {
         N = native;
-        today = now();
+        if (today!==now()) { today=now(); reset(); }
         if (ios && N.coros) S.sources.COROS = N.coros;
         if (native.health) {
           mergeData(S.sources.Health, native.health);
@@ -1581,7 +1595,7 @@
       // Reconcile on read, including past syncs. Never infer completion from a scheduled session.
       const syncedRun = d => d<=today && Object.values(db().activities).some(
         x=>x.day===d && x.run && (+x.km>0 || +x.sec>0));
-      const checkedWorkout = d => !!S.workDone?.[d] || syncedRun(d);
+      const checkedWorkout = d => d<=today && (!!S.workDone?.[d] || loggedRun(d));
       function dayRuns(d) {
         return distance(d, d);
       }
@@ -2150,12 +2164,110 @@
         if (last && last[1].sec >= 5400) return "昨天已完成長時間跑步";
         return "";
       }
+      // Watch titles may carry a pace code even when structured intensity is absent.
+      function watchType(name) {
+        const text=String(name||"").normalize("NFKC").trim();
+        const code=text.match(/(?:^|[\s｜|·:【(\[／/])(?:配速)?(LSD|[ELMTIRG])(?=$|[^a-z])/i)?.[1]?.toUpperCase();
+        if (code) return code==="LSD"?"L":code;
+        for (const [pattern,type] of [
+          [/休息日|^休息$|^rest\b/i,"-"],[/輕鬆跑|慢跑|恢復跑|easy run/i,"E"],
+          [/長跑|長距離|long run/i,"L"],[/閾值|乳酸門檻|節奏跑|threshold|tempo/i,"T"],
+          [/間歇|interval/i,"I"],[/馬拉松配速|馬配|marathon pace/i,"M"],
+          [/反覆跑|repetition/i,"R"],[/比賽|賽事|race day/i,"G"]
+        ]) if (pattern.test(text)) return type;
+        return "X";
+      }
+      function planLabel(t) {
+        if (!t) return "";
+        if (t.type==="-") return "休";
+        if (t.type!=="X") return t.type;
+        if (/肌力|重訓|健身|壺鈴|strength/i.test(t.work)) return "肌力";
+        if (/跑|run/i.test(t.work)) return "跑步";
+        return t.external ? "課表" : "交叉";
+      }
+      const loggedRun = d => d<=today && (syncedRun(d) || Object.values(S.manual).some(
+        x=>x.day===d && x.run && +x.km>0));
+      function workoutStatus(d,t=session(d)) {
+        if (checkedWorkout(d)) return "已完成";
+        if (t?.type==="-") return "休息";
+        if (t) return d>today?"已安排":d===today?"待完成":"未完成";
+        return lessons(d).length?"影片跟練":"未排課";
+      }
+      function dayCell(d,i) {
+        const weekly=i!=null, actual=dayRuns(d), t=session(d), hasVideo=lessons(d).length>0;
+        const plan=planLabel(t);
+        const label=actual?actual+"K":plan || (weekly&&!hasVideo?"·":"");
+        const marker=hasVideo?'<span class="vid" aria-label="已排影片">▶</span>':"";
+        return btn((weekly?sub("一二三四五六日"[i]):"")+Number(d.slice(-2))+
+          '<small>'+esc(label)+marker+'</small>', weekly?"day":"focus",d,
+          (checkedWorkout(d)?"checked ":"")+(d===(weekly?today:dateFocus)?"cur":actual||hasVideo?"has":""));
+      }
+      function dayPreview(d) {
+        const t=session(d), actual=dayRuns(d), videos=lessons(d);
+        return '<div class="dayPeek stack" aria-live="polite">'+
+          row('<b>'+d+'</b>',tag(workoutStatus(d,t)))+
+          (t?'<div>'+details(t)+'</div>':"")+
+          (videos.length?sub("▶ "+videos.map(x=>x.title).join("、")):"")+
+          sub("實跑 "+actual+" km　睡眠 "+duration(sleep(d)))+'</div>';
+      }
+      const monthlyGoal = ()=>Number(ios?N.monthlyGoalKM:S.monthlyGoalKM)||0;
+      const monthDistance = ()=>distance(today.slice(0,7)+"-01",today);
+      function goalStatus() {
+        const goal=monthlyGoal(), actual=monthDistance();
+        return row("<b>本月跑量　"+actual+" km</b>",goal?tag("目標 "+goal+" km"):"")+
+          (goal?bar(actual/goal)+sub(actual>=goal?"本月已達標":"還差 "+km(goal-actual)+" km"):sub("尚未設定月目標"));
+      }
+      function editGoal() {
+        modal("跑量與月目標",goalStatus()+
+          form("monthGoal",field("target","每月目標（km）",monthlyGoal()||"","number",
+            'min="1" max="4000" step="1" required inputmode="numeric"'),"","儲存月目標")+
+          (monthlyGoal()?btn("取消月目標","clearGoal","","ghost"):"")+
+          sub("每月 1 日重新累計。包含 "+brand()+" 與補登跑量，排課或打卡不增加距離。"));
+      }
+      async function setGoal(value) {
+        if (ios) N.monthlyGoalKM=await rpc("monthlyGoal",{km:value});
+        else S.monthlyGoalKM=value;
+        commit();
+        toast(value?"月目標已更新為 "+value+" km":"已取消月目標");
+      }
+      // A swipe should scroll the month, never open a training day.
+      let datePress=null;
+      function cancelDatePress() {
+        if (datePress) clearTimeout(datePress.timer);
+        datePress=null;
+      }
+      document.addEventListener("pointerdown",e=>{
+        cancelDatePress();
+        const cell=e.target.closest('[data-k="focus"]');
+        if (!cell || !e.isPrimary || e.button!==0 || view!=="record" || dlg.open) return;
+        const p=datePress={x:e.clientX,y:e.clientY,id:e.pointerId};
+        p.timer=setTimeout(()=>{
+          if (datePress!==p || !cell.isConnected || dlg.open) return;
+          cancelDatePress();
+          blockTapUntil=Date.now()+550;
+          act("day",cell.dataset.v);
+        },500);
+      });
+      document.addEventListener("pointermove",e=>{
+        if (datePress && (datePress.id!==e.pointerId || Math.hypot(e.clientX-datePress.x,e.clientY-datePress.y)>9))
+          cancelDatePress();
+      });
+      for (const event of ["pointerup","pointercancel","visibilitychange","scroll"])
+        document.addEventListener(event,cancelDatePress,{passive:true});
+      window.addEventListener("blur",cancelDatePress);
+      document.addEventListener("contextmenu",e=>{
+        if(e.target.closest('[data-k="focus"]')) e.preventDefault();
+      });
+      document.addEventListener("keydown",e=>{
+        const cell=e.target.closest('[data-k="focus"]');
+        if (cell && e.key==="Enter") { e.preventDefault(); act("day",cell.dataset.v); }
+      });
       function session(d) {
         if (S.override?.[d]) return { ...S.override[d], src: "自訂" };
         let watch = Object.values(db().plan).filter((x) => x.day === d);
         if (watch.length)
           return {
-            type: "X",
+            type: watchType(watch[0].name),
             work: watch.map((x) => x.name).join("、"),
             src: brand(),
             km: watch[0].km,
@@ -2164,7 +2276,7 @@
         if (S.slots[d]) return { ...S.slots[d], src: "週期課表" };
         let weekly = S.weekly[wd(d)] || N.weekly?.[wd(d)];
         if (weekly && weekly !== "休息")
-          return { type: "X", work: weekly, src: "每週安排", external: true };
+          return { type: watchType(weekly), work: weekly, src: "每週安排", external: true };
         if (d !== today) return null;
         if (perDay(d).length)
           return {
@@ -3388,9 +3500,80 @@
           q[0] + " — " + q[1],
         ];
       }
+      const missions = [
+        {id:"run5",title:"單次跑 5K",target:5,unit:"km",reward:60},
+        {id:"sum10",title:"累積跑 10K",target:10,unit:"km",reward:80},
+        {id:"days3",title:"跑步 3 天",target:3,unit:"天",reward:100}
+      ];
+      const bonusXP = day=>sum(Object.values(S.questAwards?.[day]||{}));
+      const todayXP = ()=> (S.xp[today]||0)+bonusXP(today);
+      function questRuns(quest) {
+        const prior=new Set(quest.before);
+        return [...Object.entries(S.sources[quest.source].activities).map(([id,r])=>["watch:"+id,r]),
+          ...Object.entries(S.manual).map(([id,r])=>["local:"+id,r])]
+          .filter(([key,r])=>!prior.has(key) && r.run && +r.km>0 && r.day>=quest.start && r.day<=today);
+      }
+      function questProgress(mission) {
+        const q=S.quests?.[mission.id];
+        if (!q) return 0;
+        const runs=questRuns(q).map(([,r])=>r);
+        if (mission.id==="days3") return new Set(runs.map(r=>r.day)).size;
+        const meters=runs.map(r=>Math.round(+r.km*1000));
+        return (mission.id==="run5"? Math.max(0,...meters):sum(meters))/1000;
+      }
+      function questAction(action,key) {
+        const m=missions.find(q=>q.id===key);
+        if (!S.features.boost || !m || S.questAwards?.[today]?.[key]) return;
+        S.quests??={};
+        const active=S.quests[key];
+        if (action==="takeQuest" && !active) {
+          const q={start:today,source:S.brand,before:[]};
+          // Ignore runs already logged when accepting, including today's earlier runs.
+          q.before=questRuns(q).map(([id])=>id);
+          S.quests[key]=q;
+        } else if (action==="claimQuest" && active && questProgress(m)>=m.target) {
+          S.questAwards??={};
+          (S.questAwards[today]??={})[key]=m.reward;
+          delete S.quests[key];
+          toast("完成「"+m.title+"」　+"+m.reward+" XP");
+        } else if (action==="dropQuest" && active) {
+          delete S.quests[key];
+        } else return;
+        commit();
+      }
+      function missionRow(m) {
+        const active=S.quests?.[m.id], got=S.questAwards?.[today]?.[m.id], progress=questProgress(m);
+        const ready=progress>=m.target;
+        const command=got ? tag("✓ 已領取") : !active ? btn("接任務","takeQuest",m.id,"cta")
+          : ready ? btn("領取獎勵","claimQuest",m.id,"cta") : btn("放棄","askDropQuest",m.id,"ghost");
+        const text=got?"明天可再接":!active?"尚未接取":
+          (active.source==="Health"?"Health Connect":active.source)+" · "+active.start.slice(5).replace("-","/")+" 起";
+        return '<div class="stack questCard">'+row("<b>"+m.title+'</b>　<span class="questBadge">+'+m.reward+' XP</span>'+sub(text),command)+
+          (active?bar(progress/m.target)+sub((ready?"已達標　":"")+progress+" / "+m.target+" "+m.unit):"")+"</div>";
+      }
+      const nativeDaily=()=>ios && N.boostTotal>0;
+      const dailyCount=()=>nativeDaily()?N.boostCount:(S.boost?.[today]?.length||0);
+      const dailyTotal=()=>nativeDaily()?N.boostTotal:3;
+      function boostPage() {
+        const level=xp(), earned=bonusXP(today);
+        const tasks=["散步或伸展 5 分鐘","吃飯時放下手機","整理下一次跑步裝備",
+          "寫下一件今天做得好的事","睡前提早放下螢幕","練習放鬆肩膀","找一位朋友聊聊近況"];
+        const daily=nativeDaily()?btn("查看每日任務與打卡","native","boost"):
+          [0,1,2].map(i=>btn((S.boost?.[today]?.includes(i)?"✓ ":"○ ")+
+            tasks[(Math.floor(Date.parse(today)/864e5)+i*2)%7],"task",i)).join("")+
+            (ios?btn("管理 66 天健康計畫","native","boost","ghost"):"");
+        return card(row('<div class="bar">VITA　·　LV '+(1+Math.floor(level/500))+'</div>'+
+          "<h2>今日 +"+todayXP()+" XP</h2>"+sub("任務獎勵 +"+earned+" XP"),buddy())+
+          bar(level%500/500)+sub("累計 "+level+" XP　·　距升級 "+(500-level%500)+" XP"))+
+          card(head("跑步任務",tag("額外 XP"))+
+            sub("先接任務，再同步跑步或補登。可分天進行，同一任務每天可領一次。")+
+            missions.map(missionRow).join('<div class="sep"></div>'))+
+          card(head("每日健康任務",tag(dailyCount()+" / "+dailyTotal()))+
+            sub("完成全部項目可獲得今日加成。")+daily);
+      }
       const waterTotal = () => (ios ? N.water || 0 : S.water[today] || 0),
         boostDone = () =>
-          ios ? N.boost : (S.boost?.[today] || []).length >= 3;
+          nativeDaily() ? N.boost : dailyCount() >= dailyTotal();
       function xp() {
         let checks = [!!dayRuns(today) || checkedWorkout(today)];
         if (S.features.water)
@@ -3409,7 +3592,7 @@
           S.xp[today] = amount;
           save();
         }
-        return sum(Object.values(S.xp));
+        return sum(Object.values(S.xp))+sum(Object.keys(S.questAwards||{}).map(bonusXP));
       }
       const titles = {
         race:"賽事倒數", week:"本週訓練", load:"訓練量評估", recovery:"體力恢復",
@@ -3425,7 +3608,7 @@
         recovery:"M3 8a9 9 0 1 1 0 8M3 3v5h5M12 7v5l3 2",
         ability:"M14 4a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M5 11l3-4h5l-3 6-3 4-5-2M10 13l5 2 3 6M13 7l3 4h5",
         water:icons[3],supp:"M4 13L13 4a5 5 0 0 1 7 7l-9 9a5 5 0 0 1-7-7zM8 9l7 7",
-        boost:"M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z",
+        boost:icons[5],
         avg:"M12 21C-7 8 6-2 12 6c6-8 19 2 0 15ZM5 12h4l2-3 2 6 2-3h4",
         stress:"M14 2L4 14h7l-1 8 10-13h-7z",sleep:"M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11M14 4h5l-5 5h5",
         hrv:"M2 12h4l3-9 4 18 3-13 2 4h4"
@@ -3656,7 +3839,7 @@
           sub(total?Math.round(100*n/total)+"%":"尚未安排"))+bar(n/Math.max(1,total)),"tool",k,"metric "+k);
         if(S.features.water) cards.water=progress("water",waterTotal(),ios?N.waterGoal:S.waterGoal," ml");
         if(S.features.supp) cards.supp=progress("supp",ios?N.taken:S.subs.filter(x=>x.day===today).length,ios?N.scheduled:S.subs.length," 項");
-        if(S.features.boost) cards.boost=progress("boost",ios?N.boostCount:(S.boost?.[today]?.length||0),ios?N.boostTotal:3," 項");
+        if(S.features.boost) cards.boost=progress("boost",dailyCount(),dailyTotal()," 項");
         return cards;
       }
 
@@ -3669,36 +3852,13 @@
           tips = info();
         const cards=progressCards();
         cards.coach=
-          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${1 + Math.floor(level / 500)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1)}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${bar((level % 500) / 500)}${row(sub("今日 +" + S.xp[today] + " XP　·　距升級 " + (500 - (level % 500))), btn("今日安排 →", "day", today, "cta"))}</section>`;
+          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${1 + Math.floor(level / 500)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1)}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${bar((level % 500) / 500)}${row(sub("今日 +" + todayXP() + " XP　·　距升級 " + (500 - (level % 500))), btn("今日安排 →", "day", today, "cta"))}</section>`;
         cards.week=card(
             head("本週訓練", tag(weekly + " km")) +
               '<div class="week">' +
-              w
-                .map((d, i) =>
-                  btn(
-                    "<small>" +
-                      "一二三四五六日"[i] +
-                      "</small>" +
-                      Number(d.slice(-2)) +
-                      "<small>" +
-                      (lessons(d).length
-                        ? '<span class="vid">▶</span>'
-                        : dayRuns(d)
-                          ? km(dayRuns(d)) + "K"
-                          : session(d)?.type || "·") +
-                      "</small>",
-                    "day",
-                    d,
-                    (d === today ? "cur " : "") +
-                      (checkedWorkout(d)?"checked ":"")+
-                      (lessons(d).length || dayRuns(d) ? "has" : ""),
-                  ),
-                )
-                .join("") +
+              w.map(dayCell).join("") +
               "</div>" +
-              sub([w.some(checkedWorkout)?"✓ 已完成":"",
-                   w.some(d=>lessons(d).length)?"▶ 已排影片":"",
-                   "點日期看詳情"].filter(Boolean).join("　·　")) +
+              row("<b>今日 · "+workoutStatus(today,t)+"</b>",sub("點日期看詳情")) +
               lessons(today).map(x=>videoRow(x,false,today)).join(""),
           );
         const items=orderKeys().filter(k=>cards[k]&&!isHidden(k)).map(k=>
@@ -3787,34 +3947,17 @@
               [..."一二三四五六日"].map((x) => sub(x)).join("") +
               "<i></i>".repeat(wd(a)) +
               dates(a, +end.slice(-2))
-                .map((d) => {
-                  let v = dayRuns(d);
-                  return btn(
-                    +d.slice(-2) +
-                      sub(
-                        v
-                          ? v + "K"
-                          : lessons(d).length
-                            ? "▶"
-                            : session(d)?.type || " ",
-                      ),
-                    "focus",
-                    d,
-                    (checkedWorkout(d)?"checked ":"")+(d === dateFocus ? "cur" : v ? "has" : ""),
-                  );
-                })
+                .map(d=>dayCell(d))
                 .join("") +
               "</div>" +
               row(
                 "週跑量　<b>" + distance(w[0], w[6]) + "K</b>",
                 "月跑量　<b>" + distance(a, end) + "K</b>",
               ) +
-              tap(
-                dateFocus + "　" + duration(sleep(dateFocus)) + " 睡眠",
-                "day",
-                dateFocus,
-              ),
+              sub("點一下預覽，長按日期查看當日安排") +
+              dayPreview(dateFocus),
           ) +
+          card(goalStatus()+btn(monthlyGoal()?"修改月目標":"設定月目標","goal")) +
           chart() +
           card(
             head("近期活動", btn("手動新增", "manual", today)) +
@@ -3832,9 +3975,9 @@
             head(d, btn("改課", "adjust", d)) +
               details(t) +
               (d === today && tired() ? sub("建議先休息。" + tired()) : "") +
-              (syncedRun(d)
-                ? '<div class="autoDone">✓ 已完成 · '+esc(brand())+' 自動打卡</div>'
-                : t && d <= today
+              (loggedRun(d)
+                ? '<div class="autoDone">✓ 已完成 · '+(syncedRun(d)?esc(brand())+' 自動打卡':'已登錄跑步')+'</div>'
+                : (t || S.workDone?.[d]) && d <= today
                 ? btn(
                     S.workDone?.[d] ? "取消完成" : "標記已完成",
                     "workDone",
@@ -3972,6 +4115,7 @@
           ) +
           card(
             head("本機工具") +
+              (ios && S.brand==="COROS"?tap("跑量與月目標","native","mileage"):tap("跑量與月目標","goal")) +
               tap("裝備紀錄 · 跑鞋", "go", "gear") +
               tap("首頁卡片顯示與排序", "sortHome") +
               tap("身體紀錄", "tool", "body") +
@@ -3980,15 +4124,12 @@
                 ? tap("提醒與原有資料備份", "native", "settings") +
                   (S.brand === "COROS" && S.features.supp && S.features.water
                     ? tap("歷史明細", "native", "history")
-                    : "") +
-                  (S.brand === "COROS"
-                    ? tap("跑量與每週目標", "native", "mileage")
                     : "")
                 : "") +
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.21 (25)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
+                "VitaDay · 1.21 (26)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
               ),
           )
         );
@@ -4076,38 +4217,7 @@
                 field("name", "保健品與份量", "", "text", "required"),
               ),
           );
-        if (view === "boost") {
-          let tasks = [
-            "散步或伸展 5 分鐘",
-            "吃飯時放下手機",
-            "整理下一次跑步裝備",
-            "寫下一件今天做得好的事",
-            "睡前提早放下螢幕",
-            "練習放鬆肩膀",
-            "找一位朋友聊聊近況",
-          ];
-          return card(
-            row(head("今日健康任務"), buddy()) +
-              sub(
-                "完成 3 項獲得今天的升級加成。累計 " +
-                  Object.values(S.boost || {}).filter((a) => a.length >= 3)
-                    .length +
-                  " 天。",
-              ) +
-              [0, 1, 2]
-                .map((i) =>
-                  btn(
-                    (S.boost?.[today]?.includes(i) ? "✓ " : "○ ") +
-                      tasks[
-                        (Math.floor(Date.parse(today) / 864e5) + i * 2) % 7
-                      ],
-                    "task",
-                    i,
-                  ),
-                )
-                .join(""),
-          );
-        }
+        if (view === "boost") return boostPage();
         if (measures[view]) return reportView();
         let isRace = view === "race";
         return (
@@ -4238,7 +4348,9 @@
         );
       }
       function draw() {
-        let tabs = ["home", "record", "train", "water", "me"],
+        if (["boost","water"].includes(view) && S.features[view]===false) view="home";
+        const order=["home","record","train","water","me","boost"];
+        let tabs = ["home","record","train","water","boost","me"].filter(k=>S.features[k]!==false),
           active = tabs.includes(view)
             ? view
             : ["video","play"].includes(view)
@@ -4281,8 +4393,8 @@
           fn() +
           "</div>";
         $("#nav").innerHTML = tabs
-          .map((k, i) =>
-            btn(ico(i) + names[k], "tab", k, active === k ? "on" : ""),
+          .map((k) =>
+            btn(ico(order.indexOf(k)) + names[k], "tab", k, active === k ? "on" : ""),
           )
           .join("");
       }
@@ -4331,7 +4443,7 @@
             return send("drink",{op:"remove",id:v,day:drinkDate||today});
           case "waterToday": return selectWater(today);
           case "tool":
-            if(v==="water") return go(v);
+            if(v==="water" || v==="boost") return go(v);
             if (ios) return send("native", { name: v });
             return go(v);
           case "native":
@@ -4367,10 +4479,15 @@
             period = period === 7 ? 28 : 7;
             draw();
             return;
+          case "goal": return editGoal();
+          case "clearGoal": return setGoal(0).catch(e=>toast(e.message));
           case "focus":
+            dateFocus=v;
+            month=v.slice(0,7);
+            return draw();
           case "day":
             dateFocus = v;
-            if (k === "focus") month = v.slice(0, 7);
+            month = v.slice(0,7);
             return go("day");
           case "month": {
             let [y, m] = (month || today.slice(0, 7)).split("-").map(Number);
@@ -4387,6 +4504,7 @@
           case "manual":
             return manual(v);
           case "workDone":
+            if(v>today || loggedRun(v)) return;
             S.workDone ??= {};
             S.workDone[v] = !S.workDone[v];
             break;
@@ -4560,6 +4678,12 @@
           case "supp":
             S.subs[+v].day = S.subs[+v].day === today ? "" : today;
             break;
+          case "takeQuest":
+          case "claimQuest":
+          case "dropQuest": return questAction(k,v);
+          case "askDropQuest":
+            return modal("放棄這項任務？",sub("進度將清除，跑步紀錄不受影響。")+
+              btn("繼續挑戰","close")+btn("確認放棄","dropQuest",v,"danger"));
           case "task": {
             S.boost ??= {};
             let a = (S.boost[today] ??= []);
@@ -4589,6 +4713,11 @@
           b = Object.fromEntries(formData),
           k = f.dataset.form,
           v = f.dataset.v;
+        if (k==="monthGoal") {
+          const goal=Number(b.target);
+          if (!Number.isInteger(goal) || goal<1 || goal>4000) throw Error("請輸入 1 至 4000 的整數");
+          return setGoal(goal);
+        }
         if (k === "test") {
           let r = { day: b.day, km: +b.km, sec: timeSec(b.time) };
           formula(r.km, r.sec);

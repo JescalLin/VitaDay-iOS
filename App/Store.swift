@@ -232,7 +232,7 @@ import WidgetKit
             let trainingChanged = next.workouts != plan.workouts || next.workoutCheckIns != plan.workoutCheckIns
             let challengeChanged = next.challenges.last != plan.challenges.last
             let racesChanged = next.races != plan.races
-            let goalChanged = next.weeklyGoalKM != plan.weeklyGoalKM
+            let goalChanged = next.monthlyGoalKM != plan.monthlyGoalKM
             let refreshWidgets = hydrationChanged || next.hydration.presets != plan.hydration.presets ||
                 next.hydration.dailyGoal != plan.hydration.dailyGoal
             plan = next

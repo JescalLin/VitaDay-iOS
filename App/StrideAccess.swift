@@ -112,13 +112,16 @@ extension Plan {
             plans["c"+a.id] = ["day":a.date,"km":a.distanceKM ?? 0,"name":a.name] as [String:Any]
         }
         let entries = record(now).entries
-        let bonus = challenges.last.map { r in r.complete(r.day(on:now)) } ?? false
+        let activeRound = challenges.last.flatMap { (r: Operation66) -> Operation66? in
+            (1...Operation66.duration).contains(r.day(on: now)) ? r : nil
+        }
+        let bonus = activeRound.map { r in r.complete(r.day(on:now)) } ?? false
         let watch: [String:Any] = ["daily":daily,"activities":acts,"plan":plans,"evo":evo]
-        var result: [String:Any] = ["coros":watch, "connected":connected, "weekly":workouts,
+        var result: [String:Any] = ["coros":watch, "connected":connected, "weekly":workouts, "monthlyGoalKM":monthlyGoalKM ?? 0,
             "hydration":hydration.mobileDay(now), "water":hydration.total(on:now), "waterGoal":hydration.dailyGoal, "boost":bonus,
             "taken":entries.filter { $0.state == "taken" }.count, "scheduled":entries.count,
-            "boostCount":challenges.last.map { $0.checks[$0.day(on: now)]?.count ?? 0 } ?? 0,
-            "boostTotal":challenges.last?.tasks.count ?? 0,
+            "boostCount":activeRound.map { $0.checks[$0.day(on: now)]?.count ?? 0 } ?? 0,
+            "boostTotal":activeRound?.tasks.count ?? 0,
             "supp":!entries.isEmpty && entries.allSatisfy { $0.state == "taken" },
             "races":races.map { ["name":$0.name,"day":$0.day] }]
         let defaults = UserDefaults.standard

@@ -71,6 +71,7 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
     weak var browser: WKWebView?
     weak var store: Store?
     private var pendingWater = false
+    private var pendingBoost = false
     var ready = false
     var source = "COROS"
     var prefs = [String:Bool]()
@@ -94,7 +95,9 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
             if !ready { pendingWater = true }
             else if prefs["water"] != false { script("go",["water"]) }
         case .races: panel = "race"
-        case .challenge: if prefs["boost"] != false { panel = "boost" }
+        case .challenge:
+            if !ready { pendingBoost = true }
+            else if prefs["boost"] != false { script("go",["boost"]) }
         case .health: if ready { script("go",["record"]) }
         case .mileage: if ready { script("go",["record"]) }
         case .today: if ready { script("go",["home"]) }
@@ -173,6 +176,7 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
             update(state)
             ready = true
             script("boot",[state,snapshot()])
+            if pendingBoost { pendingBoost = false; open(.challenge) }
             if pendingWater {
                 pendingWater = false
                 open(.water)
@@ -219,6 +223,12 @@ private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
                 let out = try MobileVault.key(value["name"] as? String ?? "", update:value["value"] as? String)
                 script("response",[key,out])
             } catch { script("response",[key,"","無法存取鑰匙圈"]) }
+        case "monthlyGoal":
+            guard ready, let store, let amount = value["km"] as? Int, (0...4000).contains(amount),
+                  store.update({ $0.monthlyGoalKM = amount == 0 ? nil : amount }) else {
+                script("response",[key,"","無法儲存月目標"]); return
+            }
+            script("response",[key,amount])
         case "shoePhoto":
             let address = value["url"] as? String ?? ""
             Task {

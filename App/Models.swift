@@ -50,7 +50,8 @@ struct Plan: Codable {
     var corosHealth = COROSHealth()
     var challenges: [Operation66] = []
     var races: [RunningRace] = []
-    var weeklyGoalKM: Int?
+    var monthlyGoalKM: Int?
+    private enum LegacyGoal: String, CodingKey { case weeklyGoalKM }
 
     init() {}
 
@@ -72,7 +73,14 @@ struct Plan: Codable {
         corosHealth = try values.decodeIfPresent(COROSHealth.self, forKey: .corosHealth) ?? COROSHealth()
         challenges = try values.decodeIfPresent([Operation66].self, forKey: .challenges) ?? []
         races = try values.decodeIfPresent([RunningRace].self, forKey: .races) ?? []
-        weeklyGoalKM = try values.decodeIfPresent(Int.self, forKey: .weeklyGoalKM)
+        monthlyGoalKM = try values.decodeIfPresent(Int.self, forKey: .monthlyGoalKM)
+        if monthlyGoalKM == nil {
+            let old = try decoder.container(keyedBy: LegacyGoal.self)
+            if let weekly = try old.decodeIfPresent(Int.self, forKey: .weeklyGoalKM) {
+                // Preserve invalid values as invalid; never multiply untrusted large numbers.
+                monthlyGoalKM = (1...1000).contains(weekly) ? weekly * 4 : -1
+            }
+        }
     }
 
     static var template: Plan {
@@ -272,7 +280,7 @@ extension Plan {
     var isValid: Bool {
         guard version == 1, workouts.count == 7, Set(categories).count == categories.count, Set(supplements.map(\.id)).count == supplements.count else { return false }
         guard supplements.allSatisfy({ s in !s.name.isEmpty && categories.contains(s.category) && s.days.allSatisfy{ (0...6).contains($0) } }) else { return false }
-        if let weeklyGoalKM, !(1...1000).contains(weeklyGoalKM) { return false }
+        if let monthlyGoalKM, !(1...4000).contains(monthlyGoalKM) { return false }
         guard races.allSatisfy(\.isValid), Set(races.map(\.id)).count == races.count else { return false }
         guard challenges.allSatisfy(\.isValid), Set(challenges.map(\.id)).count == challenges.count else { return false }
         guard corosHealth.isValid, hydration.isValid, reminders.isValid, healthReports.isValid, inBodyReports.isValid else { return false }
