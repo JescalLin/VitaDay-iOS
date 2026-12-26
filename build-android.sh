@@ -18,7 +18,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/res/drawable-nodpi" "$tmp/classes" "$tmp/assets" "$tmp/dex" dist
 cp VitaSport.png "$tmp/res/drawable-nodpi/vitasport.png"
-cp App/Vita.html "$tmp/assets/"
+cp App/Vita.html App/Playlist.html "$tmp/assets/"
 "$bt/aapt2" compile --dir "$tmp/res" -o "$tmp/res.zip"
 "$bt/aapt2" link -I "$jarfile" --manifest AndroidManifest.xml -A "$tmp/assets" -o "$tmp/raw.apk" "$tmp/res.zip"
 javac -encoding UTF-8 --release 8 -classpath "$jarfile" -d "$tmp/classes" MainActivity.java HealthReader.java

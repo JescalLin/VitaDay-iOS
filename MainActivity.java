@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
    new AlertDialog.Builder(this).setTitle("VitaDay 健康資料").setMessage("僅於你點同步時讀取近 30 天跑步、里程與睡眠，在本機呈現趨勢及配速建議。不提供給廣告商。可從 Health Connect 撤銷授權。").setPositiveButton("完成",(d,w)->finish()).setOnCancelListener(d->finish()).show();return;
   }
   state=new AtomicFile(new File(getFilesDir(),"mobile.json"));
-  web=new WebView(this);web.setBackgroundColor(Color.rgb(11,24,26));setContentView(web);
+  web=new WebView(this);web.setBackgroundColor(Color.rgb(12,14,28));setContentView(web);
   if(Build.VERSION.SDK_INT>=30)web.setOnApplyWindowInsetsListener((v,in)->{
    android.graphics.Insets m=in.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
    v.setPadding(m.left,m.top,m.right,m.bottom);return in;
@@ -105,10 +105,54 @@ public class MainActivity extends Activity {
    int code=c.getResponseCode();return new JSONObject().put("status",code).put("location",c.getHeaderField("Location")).put("session",c.getHeaderField("Mcp-Session-Id")).put("body",code>=300?"":read(c.getInputStream()));
   }finally{c.disconnect();}
  }
+ WebView preview;
+ String previewKey="";
+ void dismissPreview(){
+  if(preview==null)return;
+  WebView v=preview;preview=null;previewKey="";
+  v.stopLoading();
+  if(v.getParent() instanceof ViewGroup)((ViewGroup)v.getParent()).removeView(v);
+  v.destroy();
+ }
+ void readList(String list,String k){
+  dismissPreview();
+  try{
+   if(!list.matches("[a-zA-Z0-9_-]{12,110}"))throw new IOException();
+   String html=read(getAssets().open("Playlist.html")).replace("__VITA_LIST__",list);
+   WebView p=new WebView(this);preview=p;previewKey=k;
+   p.setWebViewClient(new WebViewClient(){
+    public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return r.isForMainFrame();}
+   });
+   WebSettings settings=p.getSettings();
+   settings.setJavaScriptEnabled(true);settings.setAllowFileAccess(false);settings.setAllowContentAccess(false);
+   float scale=getResources().getDisplayMetrics().density;
+   int width=Math.round(Math.min(480,Math.max(215,web.getWidth()/scale-64))*scale);
+   addContentView(p,new android.widget.FrameLayout.LayoutParams(width,Math.max(Math.round(202*scale),width*9/16),Gravity.CENTER));
+   String base="https://com.dailyritual.personal/";
+   p.loadDataWithBaseURL(base,html,"text/html","UTF-8",base);
+   p.postDelayed(new Runnable(){
+    int tries=0;
+    public void run(){
+     if(preview!=p||isDestroyed())return;
+     if(++tries>36){dismissPreview();reply(k,"","未取得播放清單");return;}
+     p.evaluateJavascript("typeof readPlaylist==='function'?readPlaylist():''",result->{
+      if(preview!=p)return;
+      if(result!=null&&result.length()>12&&result.length()<120000&&result.startsWith("\"")&&result.endsWith("\"")){
+       String ids=result.substring(1,result.length()-1);
+       if(ids.matches("[a-zA-Z0-9_,\\-]+")){dismissPreview();reply(k,ids,"");return;}
+      }
+      p.postDelayed(this,500);
+     });
+    }
+   },500);
+  }catch(Exception e){dismissPreview();reply(k,"","無法開啟預覽");}
+ }
  void handle(String input){
   try{
    JSONObject m=new JSONObject(input);String a=m.getString("action"),k=m.optString("key");
    switch(a){
+    case "playlist": readList(m.getString("list"),k);break;
+    case "cancelPlaylist":{String old=previewKey;dismissPreview();if(!old.isEmpty())reply(old,"","已取消");break;}
     case "ready":
      String prior=state.getBaseFile().exists()?new JSONObject(new String(state.readFully(),"UTF-8")).toString():"{}";
      js("boot("+prior+")");break;
@@ -137,5 +181,5 @@ public class MainActivity extends Activity {
   }catch(Exception e){toast("檔案讀寫失敗");}
  }
  @Override public void onBackPressed(){if(web!=null)js("nativeBack()");else super.onBackPressed();}
- @Override protected void onDestroy(){pool.shutdownNow();if(web!=null)web.destroy();super.onDestroy();}
+ @Override protected void onDestroy(){dismissPreview();pool.shutdownNow();if(web!=null)web.destroy();super.onDestroy();}
 }
