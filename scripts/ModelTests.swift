@@ -30,6 +30,7 @@ import Foundation
         try testHealthReports()
         try testInBodyReports()
         try testOperation66()
+        try testVoyage()
         try testRaceCountdown()
         try testTrainingWidgets()
         try testCOROSHealth()
@@ -874,3 +875,48 @@ extension ModelTests {
         } catch PlanRepositoryError.recoveryRequired {}
     }
 }
+
+extension ModelTests {
+    static func testVoyage() throws {
+        let start = Plan.date(forKey: "2026-03-01")!
+        for aim in Voyage66.Aim.allCases {
+            for block in Voyage66.Block.allCases {
+                for pace in Voyage66.Pace.allCases {
+                    let preferences = Voyage66(aim: aim, block: block, pace: pace)
+                    var r = Operation66(start: start, voyage: preferences)
+                    precondition(r.isValid && r.tasks.count == pace.count)
+                    let end = r.date(for: 66)!
+                    var sets = Set<[String]>()
+                    let first = r.mission(1,0)
+                    r.exchange(1,0,now:start)
+                    precondition((first == r.mission(1,0)) == (pace == .hard))
+                    for _ in 0..<10 { r.exchange(1,0,now:start) }
+                    precondition(first == r.mission(1,0))
+                    for d in 1...66 {
+                        let date = r.date(for: d)!
+                        let names = r.tasks.indices.map { r.mission(d,$0).title }
+                        precondition(Set(names).count == pace.count)
+                        sets.insert(names)
+                        r.exchange(d,0,now:date)
+                        let fixed = r.mission(d,0)
+                        for i in r.tasks.indices { r.toggle(i, day:d, now:date) }
+                        r.exchange(d,0,now:date)
+                        precondition(fixed == r.mission(d,0) && r.complete(d))
+                    }
+                    precondition(sets.count == 66)
+                    r.reflect("測試",day:66,now:end)
+                    let xp = r.xp(through:66)
+                    let daily = 20 + pace.count * r.taskXP
+                    precondition(xp == 66 * daily + 9 * 50 + 6 * 30)
+                    r.toggle(0,day:1,now:end)
+                    precondition(r.complete(1) == (pace == .hard))
+                    if pace != .hard { r.toggle(0,day:1,now:end) }
+                    precondition(r.xp(through:66) == xp)
+                    let copy = try JSONDecoder().decode(Operation66.self,from: JSONEncoder().encode(r))
+                    precondition(copy == r && copy.isValid && copy.reflections?[66] == "測試")
+                }
+            }
+        }
+    }
+}
+

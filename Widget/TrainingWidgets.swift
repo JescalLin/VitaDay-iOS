@@ -17,7 +17,7 @@ enum TrainingFeature {
         switch self {
         case .health: return (PlanRepository.healthKind, "COROS 健康", "waveform.path.ecg", .health, "今日夜間 HRV、靜息心率與恢復。")
         case .race: return (PlanRepository.raceKind, "賽事倒數", "flag.checkered", .races, "下一場比賽、日期和目標配速。")
-        case .challenge: return (PlanRepository.challengeKind, "Operation 66", "checkmark.circle", .challenge, "查看第幾天，逐項完成今日任務。")
+        case .challenge: return (PlanRepository.challengeKind, "星航 66", "sparkles", .challenge, "查看第幾天，逐項完成今日任務。")
         case .training: return (PlanRepository.trainingKind, "今日課表", "figure.run", .today, "查看訓練安排並打卡，優先顯示 COROS 課表。")
         case .mileage: return (PlanRepository.mileageKind, "跑量進度", "chart.bar.fill", .mileage, "本週和本月跑量，以及每週目標進度。")
         }
@@ -166,11 +166,11 @@ private struct TrainingTile: View {
                 Text("第 \(day) 天 · \(done.count)/\(round.tasks.count)").font(.subheadline.bold())
                 ProgressView(value: Double(done.count), total: Double(round.tasks.count))
                 if pending.isEmpty {
-                    Label("今日達標", systemImage: "checkmark.seal.fill").font(.caption.bold())
+                    Label("星卡已解鎖 · Lv. \(1 + round.xp(through: day)/150)", systemImage: "sparkles").font(.caption.bold())
                 }
                 ForEach(Array(pending.prefix(limit)), id: \.self) { index in
-                    Button(intent: FinishHabitIntent(round: round.id, task: index, date: entry.date)) {
-                        Label(round.tasks[index], systemImage: "circle")
+                    Button(intent: FinishHabitIntent(round: round.id, task: index, date: entry.date, title: round.mission(day, index).title)) {
+                        Label(round.mission(day, index).title, systemImage: "circle")
                             .font(.caption).frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
                     }.buttonStyle(.plain).privacySensitive()
                 }
@@ -178,7 +178,7 @@ private struct TrainingTile: View {
                 Text(day > 66 ? "本輪已結束" : "尚未開始").font(.headline)
             }
         } else {
-            Text("開始 66 天挑戰").font(.headline)
+            Text("出發探索星島").font(.headline)
         }
     }
 }
