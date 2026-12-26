@@ -1,4 +1,4 @@
-# VitaDay Sport · 1.21 (24)
+# VitaDay Sport · 1.21 (25)
 
 本機運動與健康紀錄。開啟即可操作，沒有 VitaDay 登入或後端。兩個平台使用同一份 App/Vita.html 與本機檔案儲存。資料不會在兩台手機間自動同步。
 
@@ -16,10 +16,14 @@
 
 ## 跑鞋
 
+新增或編輯跑鞋時可選照片，或直接貼上 HTTPS 圖片網址。網址可帶查詢參數，不需副檔名。HTTP 連結會嘗試以 HTTPS 下載。請使用可直接讀取的圖片（標準 HTTPS 連接埠、8 MiB 以內、最多 5,000 萬像素），商品頁、需登入或禁止外連的圖片可能無法讀取。預覽成功後按儲存，手機只保留長邊最多 640 像素的 JPEG。
+
+批次匯入可以在每雙鞋加入選填欄位 `imageUrl` 或 `photoURL`。確認匯入後才下載，請使用可信任的檔案。若有圖片失敗，鞋款與里程仍會匯入，之後可個別補圖。
+
 在「我的 → 裝備紀錄 → 匯入跑鞋」預覽 JSON，確認後只加入新鞋，重複名稱會略過。可補照片、尺碼與開始使用日。結算日當天及以前的配鞋僅保留關聯，之後才加里程。未提供提醒里程時預設為 600 公里，可自行編輯。
 
 ```json
-{"format":"VitaDay.Shoes","version":1,"asOf":"2026-01-01","items":[{"name":"範例跑鞋","base":5.5,"use":"E","size":"","start":"","end":"","sports":["跑步"],"retired":false}]}
+{"format":"VitaDay.Shoes","version":1,"asOf":"2026-01-01","items":[{"name":"範例跑鞋","imageUrl":"","base":5.5,"use":"E","size":"","start":"","end":"","sports":["跑步"],"retired":false}]}
 ```
 
 執行 `node scripts/test-sport.cjs` 可測試排程、匯入、卡片與里程邏輯。

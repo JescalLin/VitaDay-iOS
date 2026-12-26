@@ -102,6 +102,54 @@ public class MainActivity extends Activity {
   String[] both=stored.split("\\.");c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,dec(both[0])));
   return new String(c.doFinal(dec(both[1])),"UTF-8");
  }
+ // Decode a bounded thumbnail without passing watch credentials or raw web content to the UI.
+ static String shoePhoto(String address)throws Exception{
+  URL url=new URL(address);
+  final int limit=8*1024*1024;
+  for(int hop=0;hop<=3;hop++){
+   String host=url.getHost().toLowerCase(Locale.ROOT);
+   if(!"https".equalsIgnoreCase(url.getProtocol()) || url.getUserInfo()!=null ||
+      (url.getPort()!=-1 && url.getPort()!=443) || !host.matches("[a-z0-9.-]+\\.[a-z0-9-]*[a-z]") ||
+      host.endsWith(".local") || host.endsWith(".localhost"))throw new IOException();
+   HttpURLConnection c=(HttpURLConnection)url.openConnection();
+   try{
+    c.setInstanceFollowRedirects(false);
+    c.setUseCaches(false);
+    c.setConnectTimeout(8000);
+    c.setReadTimeout(10000);
+    c.setRequestProperty("Accept","image/*");
+    int status=c.getResponseCode();
+    if(status==301 || status==302 || status==303 || status==307 || status==308){
+     url=new URL(url,c.getHeaderField("Location"));
+     continue;
+    }
+    if(status!=200 || c.getContentLengthLong()>limit)throw new IOException();
+    ByteArrayOutputStream data=new ByteArrayOutputStream();
+    try(InputStream in=c.getInputStream()){
+     byte[] block=new byte[16384];
+     int n;
+     while((n=in.read(block))!=-1){
+      if(data.size()+n>limit)throw new IOException();
+      data.write(block,0,n);
+     }
+    }
+    android.graphics.ImageDecoder.Source src=android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data.toByteArray()));
+    android.graphics.Bitmap image=android.graphics.ImageDecoder.decodeBitmap(src,(decoder,info,source)->{
+     int w=info.getSize().getWidth(),h=info.getSize().getHeight();
+     if(w<=0 || h<=0 || (long)w*h>50000000L)throw new IllegalArgumentException();
+     decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+     float scale=Math.min(1f,640f/Math.max(w,h));
+     decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+    });
+    data.reset();
+    try{
+     if(!image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,data))throw new IOException();
+     return "data:image/png;base64,"+android.util.Base64.encodeToString(data.toByteArray(),android.util.Base64.NO_WRAP);
+    }finally{image.recycle();}
+   }finally{c.disconnect();}
+  }
+  throw new IOException();
+ }
  JSONObject net(JSONObject m)throws Exception{
   URL u=new URL(m.getString("url"));
   if(!"https".equals(u.getProtocol())||!hosts.contains(u.getHost())||u.getPort()!=-1||u.getUserInfo()!=null)throw new IOException();
@@ -168,6 +216,7 @@ public class MainActivity extends Activity {
     case "save":{
      byte[] bytes=m.getString("text").getBytes("UTF-8");FileOutputStream out=state.startWrite();
      try{out.write(bytes);state.finishWrite(out);}catch(Exception e){state.failWrite(out);throw e;}break;}
+    case "shoePhoto":pool.execute(()->{try{reply(k,shoePhoto(m.getString("url")),"");}catch(Exception e){reply(k,"","無法取得跑鞋圖片");}});break;
     case "net":pool.execute(()->{try{reply(k,net(m),"");}catch(Exception e){reply(k,"","無法連線");}});break;
     case "pkce":{String v=random();reply(k,new JSONObject().put("verifier",v).put("challenge",enc(MessageDigest.getInstance("SHA-256").digest(v.getBytes("UTF-8")))).put("state",random()),"");break;}
     case "secret":reply(k,secret(m),"");break;
