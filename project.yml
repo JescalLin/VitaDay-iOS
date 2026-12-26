@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: '5.0'
-    MARKETING_VERSION: '1.25'
-    CURRENT_PROJECT_VERSION: '30'
+    MARKETING_VERSION: '1.26'
+    CURRENT_PROJECT_VERSION: '31'
     RITUAL_BUNDLE_ID: com.dailyritual.personal
     RITUAL_APP_GROUP: group.com.dailyritual.personal
     TARGETED_DEVICE_FAMILY: '1,2'
@@ -26,6 +26,7 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: VitaDay
+        UIBackgroundModes: [audio]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:

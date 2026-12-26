@@ -1,5 +1,6 @@
 package com.dailyritual.personal;
 import android.app.*;
+import android.media.*;
 import android.os.*;
 import android.content.*;
 import android.net.Uri;
@@ -38,7 +39,7 @@ public class MainActivity extends Activity {
    v.setPadding(m.left,m.top,m.right,m.bottom);return in;
   });
   WebSettings s=web.getSettings();
-  s.setUserAgentString(s.getUserAgentString()+" VitaDay/1.25 (+https://github.com/JescalLin/VitaDay-iOS)");
+  s.setUserAgentString(s.getUserAgentString()+" VitaDay/1.26 (+https://github.com/JescalLin/VitaDay-iOS)");
   s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
@@ -245,10 +246,104 @@ public class MainActivity extends Activity {
    },500);
   }catch(Exception e){dismissPreview();reply(k,"","無法開啟預覽");}
  }
+ // The foreground service outlives the WebView. It receives only short PCM
+ // loops, never a URL or user file. Explicit stop releases the audio device.
+ static java.lang.ref.WeakReference<MainActivity> beatUI=new java.lang.ref.WeakReference<>(null);
+ public static final class BeatService extends Service {
+  private static final int ID=180;
+  private static final String CHANNEL="running_cadence";
+  private static int rate;
+  private AudioTrack track;
+  private final BroadcastReceiver unplug=new BroadcastReceiver(){
+   public void onReceive(Context context, Intent intent){finishBeat();}
+  };
+  @Override public IBinder onBind(Intent i){return null;}
+  @Override public void onCreate(){
+   super.onCreate();
+   getSystemService(NotificationManager.class).createNotificationChannel(
+     new NotificationChannel(CHANNEL,"跑步步頻器",NotificationManager.IMPORTANCE_LOW));
+   IntentFilter f=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+   if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,f,Context.RECEIVER_NOT_EXPORTED);
+   else registerReceiver(unplug,f);
+  }
+  private Notification notice(int spm){
+   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class)
+      .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE);
+   PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,BeatService.class)
+      .setAction("stop"),PendingIntent.FLAG_IMMUTABLE);
+   return new Notification.Builder(this,CHANNEL)
+     .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("VITA 步頻器")
+     .setContentText(spm+" 步／分").setContentIntent(open).setOnlyAlertOnce(true)
+     .setOngoing(true).setCategory(Notification.CATEGORY_TRANSPORT)
+     .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause,"停止",stop).build()).build();
+  }
+  private void releaseTrack(){
+   if(track!=null){track.release();track=null;}
+   rate=0;
+  }
+  private void finishBeat(){releaseTrack();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();}
+  @Override public int onStartCommand(Intent i,int flags,int id){
+   if(i==null||"stop".equals(i.getAction())){finishBeat();return START_NOT_STICKY;}
+   String k=i.getStringExtra("key");
+   MainActivity ui=beatUI.get();
+   try{
+    int spm=i.getIntExtra("spm",0);
+    byte[] wav=i.getByteArrayExtra("wave");
+    if(spm<60||spm>240||wav==null||wav.length!=44+2*Math.round(5760000.0/spm))throw new IllegalArgumentException();
+    startForeground(ID,notice(spm));
+    int bytes=wav.length-44;
+    releaseTrack();
+    track=new AudioTrack.Builder()
+     .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+       .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+     .setAudioFormat(new AudioFormat.Builder().setSampleRate(24000)
+       .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+     .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(bytes).build();
+    short[] pcm=new short[bytes/2];
+    java.nio.ByteBuffer.wrap(wav,44,bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+    if(track.write(pcm,0,pcm.length)!=pcm.length || track.setLoopPoints(0,pcm.length,-1)!=AudioTrack.SUCCESS)
+     throw new IllegalStateException();
+    track.play();
+    rate=spm;
+    if(ui!=null)ui.reply(k,rate,"");
+   }catch(Exception e){
+    finishBeat();
+    if(ui!=null)ui.reply(k,"","無法播放步頻音，請重新開始");
+   }
+   return START_NOT_STICKY;
+  }
+  @Override public void onDestroy(){
+   unregisterReceiver(unplug);releaseTrack();
+   MainActivity ui=beatUI.get();if(ui!=null)ui.js("if(typeof cadenceState==='function')cadenceState(0)");
+   super.onDestroy();
+  }
+ }
+ @Override protected void onResume(){
+  super.onResume();beatUI=new java.lang.ref.WeakReference<>(this);
+  if(web!=null)js("if(typeof cadenceState==='function')cadenceState("+BeatService.rate+")");
+ }
+ void changeCadence(JSONObject m,String k){
+  try{
+   int spm=m.getInt("spm");
+   Intent intent=new Intent(this,BeatService.class);
+   if(spm==0){stopService(intent);reply(k,0,"");return;}
+   String encoded=m.getString("wave");
+   if(encoded.length()>260000)throw new IllegalArgumentException();
+   byte[] wave=android.util.Base64.decode(encoded,android.util.Base64.DEFAULT);
+   startForegroundService(intent.putExtra("spm",spm).putExtra("key",k).putExtra("wave",wave));
+   if(Build.VERSION.SDK_INT>=33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0 &&
+      !getSharedPreferences("beat",0).getBoolean("asked",false)){
+    getSharedPreferences("beat",0).edit().putBoolean("asked",true).apply();
+    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},45);
+   }
+  }catch(Exception e){reply(k,"","請在 App 前景啟動步頻器");}
+ }
  void handle(String input){
   try{
    JSONObject m=new JSONObject(input);String a=m.getString("action"),k=m.optString("key");
    switch(a){
+    case "beatStatus":js("cadenceState("+BeatService.rate+")");break;
+    case "cadence":changeCadence(m,k);break;
     case "playlist": readList(m.getString("list"),k);break;
     case "cancelPlaylist":{String old=previewKey;dismissPreview();if(!old.isEmpty())reply(old,"","已取消");break;}
     case "ready":

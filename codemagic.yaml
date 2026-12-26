@@ -1,6 +1,6 @@
 workflows:
   vitaday-ipa:
-    name: VitaDay v25 Sport - IPA and APK
+    name: VitaDay v26 Sport - IPA and APK
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
@@ -40,7 +40,7 @@ workflows:
       - dist/VitaDay.ipa
       - dist/VitaDay.apk
   vitaday-android:
-    name: VitaDay v25 Sport - Android only
+    name: VitaDay v26 Sport - Android only
     instance_type: linux_x2
     max_build_duration: 20
     scripts:
