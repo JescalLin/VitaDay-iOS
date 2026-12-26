@@ -141,6 +141,10 @@ enum COROSResponses {
                 workouts.append(COROSWorkout(id: "", date: date, name: title))
             } else if let index = workouts.indices.last {
                 updateMetrics(&workouts[index], from: line)
+                if let raw = value("Training Load:", in: line) ?? value("Load:", in: line) ?? value("TL:", in: line),
+                   let n = Int(raw.prefix(while: { $0.isNumber })) {
+                    workouts[index].trainingLoad = n
+                }
                 if let id = value("LabelId:", in: line), !id.isEmpty {
                     workouts[index].id = "activity-\(id)"
                 }

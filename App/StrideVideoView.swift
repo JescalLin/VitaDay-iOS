@@ -8,7 +8,7 @@ struct VitaSportRoot: View {
     @Environment(\.scenePhase) var scenePhase
     var body: some View {
         MobileScreen(bridge: bridge)
-            .background(Color(red:0.047,green:0.055,blue:0.109).ignoresSafeArea())
+            .background(Color.black.ignoresSafeArea())
             .preferredColorScheme(.dark)
             .onAppear {
                 bridge.snapshot = { [weak store = self.store] in
