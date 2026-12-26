@@ -1,4 +1,13 @@
-# VitaDay Sport · 1.24 (29)
+# VitaDay Sport · 1.25 (30)
+
+## 和 VITA 聊聊
+
+- 首頁點 VITA 或「和 VITA 聊聊」。在「我的」或對話右上設定個人 OpenAI API 金鑰、模型 ID（預設 gpt-5-mini）與對話風格。金鑰可移除，留空則保留。沒有金鑰也能用離線常用問題。API 另外計費，儲存不會呼叫模型。
+- 一般問答不附加紀錄。切到「我的資料」後可先看摘要。送出時才會呼叫 OpenAI Responses API，包含問題、最多四輪近期線上對話和選定的摘要。切換模式、更新 MCP、跨日或更換來源會清空對話。App 只把對話保留在記憶體。停止等待不保證取消已送出的費用。
+- COROS 已授權時可點「透過 COROS MCP 更新近 7 天」。手機只讀活動、睡眠、恢復、HRV，將可用欄位與本機紀錄比對，不查 FIT、不改課表。更新僅供本次聊天，未取得的值沿用本機；Garmin 和 Health Connect 請先同步再用本機摘要。
+- 手機自用模式，不附共用金鑰。OpenAI 金鑰使用 iOS Keychain 或 Android Keystore 加密保護，僅由原生端向固定的 OpenAI HTTPS 端點送出。API 使用 store=false，仍適用供應商資料政策。金鑰不隨運動備份或課程匯出。裝置端保管有擷取風險，不適合把開發者金鑰部署給多人，對外發行應改用受控後端。
+- 測試可用 node scripts/test-sport.cjs，不需提供真實金鑰。
+
 
 ## 任務與歷史地圖（Build 29）
 

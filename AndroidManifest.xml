@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.dailyritual.personal" android:versionCode="29" android:versionName="1.24">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.dailyritual.personal" android:versionCode="30" android:versionName="1.25">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.health.READ_SLEEP"/>

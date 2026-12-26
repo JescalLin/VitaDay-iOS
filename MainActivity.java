@@ -38,7 +38,7 @@ public class MainActivity extends Activity {
    v.setPadding(m.left,m.top,m.right,m.bottom);return in;
   });
   WebSettings s=web.getSettings();
-  s.setUserAgentString(s.getUserAgentString()+" VitaDay/1.24 (+https://github.com/JescalLin/VitaDay-iOS)");
+  s.setUserAgentString(s.getUserAgentString()+" VitaDay/1.25 (+https://github.com/JescalLin/VitaDay-iOS)");
   s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
   web.setWebChromeClient(new WebChromeClient(){
    @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params){
@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
  static byte[] dec(String b){return android.util.Base64.decode(b,11);}
  static String random(){byte[] b=new byte[48];new SecureRandom().nextBytes(b);return enc(b);}
  String secret(JSONObject m)throws Exception{
-  String n=m.getString("name");if(!n.equals("coros")&&!n.equals("garmin"))throw new IOException();
+  String n=m.getString("name");if(!n.equals("coros")&&!n.equals("garmin")&&!n.equals("openai"))throw new IOException();
   KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);String alias="vitaday.watch.v1";
   if(!ks.containsAlias(alias)){
    KeyGenerator gen=KeyGenerator.getInstance("AES","AndroidKeyStore");
@@ -101,11 +101,45 @@ public class MainActivity extends Activity {
   Key key=ks.getKey(alias,null);Cipher c=Cipher.getInstance("AES/GCM/NoPadding");SharedPreferences p=getSharedPreferences("link",0);
   if(m.has("value")){
    c.init(Cipher.ENCRYPT_MODE,key);String val=m.getString("value");
-   p.edit().putString(n,enc(c.getIV())+"."+enc(c.doFinal(val.getBytes("UTF-8")))).apply();return "";
+   SharedPreferences.Editor edit=p.edit();
+   if(val.isEmpty())edit.remove(n);
+   else edit.putString(n,enc(c.getIV())+"."+enc(c.doFinal(val.getBytes("UTF-8"))));
+   if(!edit.commit())throw new IOException();
+   return "";
   }
   String stored=p.getString(n,"");if(stored.isEmpty())return "";
   String[] both=stored.split("\\.");c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,dec(both[0])));
   return new String(c.doFinal(dec(both[1])),"UTF-8");
+ }
+ // Keep the coach key outside the generic bridge, backups and request payloads.
+ String coachKey(JSONObject m)throws Exception{
+  JSONObject item=new JSONObject().put("name","openai");
+  if(m.has("value")){
+   String key=m.getString("value");
+   if(!key.isEmpty()&&!key.matches("sk-[A-Za-z0-9_-]{8,509}"))throw new IOException();
+   secret(new JSONObject().put("name","openai").put("value",key));
+  }
+  return secret(item);
+ }
+ JSONObject askCoach(String body)throws Exception{
+  String key=coachKey(new JSONObject());
+  JSONObject result=new JSONObject();
+  if(key.isEmpty())return result.put("status",0);
+  byte[] payload=body.getBytes("UTF-8");
+  if(payload.length>64000)throw new IOException();
+  HttpURLConnection c=(HttpURLConnection)new URL("https://api.openai.com/v1/responses").openConnection();
+  try{
+   c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+   c.setConnectTimeout(12000);c.setReadTimeout(70000);
+   c.setRequestMethod("POST");c.setDoOutput(true);
+   c.setRequestProperty("Authorization","Bearer "+key);
+   c.setRequestProperty("Content-Type","application/json");
+   c.setFixedLengthStreamingMode(payload.length);
+   try(OutputStream out=c.getOutputStream()){out.write(payload);}
+   int status=c.getResponseCode();
+   if(status==200)result.put("body",new String(readBytes(c.getInputStream(),512000),"UTF-8"));
+   return result.put("status",status);
+  }finally{c.disconnect();}
  }
  // Decode a bounded thumbnail without passing watch credentials or raw web content to the UI.
  static String downloadMedia(String address,boolean fit)throws Exception{
@@ -226,7 +260,13 @@ public class MainActivity extends Activity {
     case "fitData": case "shoePhoto":pool.execute(()->{try{reply(k,downloadMedia(m.getString("url"),a.equals("fitData")),"");}catch(Exception e){reply(k,"",a.equals("fitData")?"無法取得 FIT":"無法取得跑鞋圖片");}});break;
     case "net":pool.execute(()->{try{reply(k,net(m),"");}catch(Exception e){reply(k,"","無法連線");}});break;
     case "pkce":{String v=random();reply(k,new JSONObject().put("verifier",v).put("challenge",enc(MessageDigest.getInstance("SHA-256").digest(v.getBytes("UTF-8")))).put("state",random()),"");break;}
-    case "secret":reply(k,secret(m),"");break;
+    case "coachKey":
+     try{reply(k,coachKey(m).isEmpty()?"off":"on","");}catch(Exception e){reply(k,"","無法存取教練金鑰");}break;
+    case "coachAsk":
+     pool.execute(()->{try{reply(k,askCoach(m.getString("body")),"");}catch(Exception e){reply(k,"","無法連線至 OpenAI");}});break;
+    case "secret":
+     if(!Arrays.asList("coros","garmin").contains(m.optString("name"))){reply(k,"","不支援的項目");break;}
+     reply(k,secret(m),"");break;
     case "open":open(Uri.parse(m.getString("url")));break;
     case "exit":finish();break;
     case "export":exporting=m.getString("text");startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE,"VitaDay-Courses.json"),40);break;
