@@ -52,10 +52,25 @@ final class MobileTransport: NSObject, URLSessionTaskDelegate {
         var req = URLRequest(url:u, timeoutInterval:35)
         req.httpMethod = input["method"] as? String ?? "GET"
         if h == "personal.connectapi.garmin.com", let headers = input["headers"] as? [String:String] {
+            req.setValue("*/*",forHTTPHeaderField:"Accept")
             req.setValue(headers["Authorization"],forHTTPHeaderField:"Authorization")
         }
         let session = URLSession(configuration:.ephemeral,delegate:MobileTransport(),delegateQueue:nil)
         defer { session.finishTasksAndInvalidate() }
+        // The original activity can be a ZIP. Never decode that response as text.
+        if h == "personal.connectapi.garmin.com", u.path.hasPrefix("/download-service/files/activity/") {
+            let (bytes,res) = try await session.bytes(for:req)
+            let status = (res as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { return ["body":"","status":status] }
+            let limit = 8 * 1024 * 1024
+            guard res.expectedContentLength <= Int64(limit) else { throw URLError(.dataLengthExceedsMaximum) }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+                data.append(byte)
+            }
+            return ["body":data.base64EncodedString(),"status":status]
+        }
         let (data,res) = try await session.data(for:req)
         return ["body":String(decoding:data,as:UTF8.self),"status":(res as? HTTPURLResponse)?.statusCode ?? 0]
     }

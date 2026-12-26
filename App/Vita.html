@@ -1392,26 +1392,41 @@
         );
       }
       const base = "https://personal.connectapi.garmin.com";
-      async function garmin(key, from, to, request = mobileFetch) {
-        async function get(path, auth, method = "GET") {
-          const res = await request(base + path, {
-            method,
-            headers: { Authorization: auth },
-            redirect: "error",
+      function garminError(status){
+        const message=[401,403].includes(status)?"Garmin 授權失效，請檢查個人 API 金鑰":
+          status===429?"Garmin 要求稍後再同步":"Garmin 回應 "+status;
+        return Object.assign(Error(message),{status});
+      }
+      async function garminSession(key,request=mobileFetch){
+        if(!key) throw Error("請先輸入 Garmin 個人 API 金鑰");
+        async function get(path,auth,method="GET"){
+          const res=await request(base+path,{
+            method, headers:{Authorization:auth,Accept:"*/*"},redirect:"error"
           });
-          if (!res.ok) throw Error("Garmin " + res.status);
-          return method === "POST" ? res.text() : res.json();
+          if(!res.ok) throw garminError(res.status);
+          return res;
         }
-        let token = (
-          await get(
-            "/personalapitoken-service/personal-api/personal-api-key/token",
-            "ApiKey " + key,
-            "POST",
-          )
-        ).trim();
-        if (token.startsWith("{")) token = JSON.parse(token).access_token;
-        if (!token) throw Error("Garmin");
-        const read = (p) => get(p, "Bearer " + token);
+        const response=await get("/personalapitoken-service/personal-api/personal-api-key/token","ApiKey "+key,"POST");
+        let token=(await response.text()).trim();
+        if(token.startsWith("{") || token.startsWith('"')){
+          const result=JSON.parse(token);
+          token=typeof result==="string"?result:result.access_token||result.accessToken;
+        }
+        if(!token || typeof token!=="string" || /\s/.test(token)) throw Error("Garmin 授權回應無效");
+        const read=path=>get(path,"Bearer "+token);
+        return {
+          async json(path){
+            const res=await read(path);
+            return res.status===204?null:res.json();
+          },
+          async fit(id){
+            if(!/^\d+$/.test(id)) throw Error("Garmin 活動編號無效");
+            return (await read("/download-service/files/activity/"+id)).text();
+          }
+        };
+      }
+      async function garmin(key, from, to, request = mobileFetch) {
+        const session=await garminSession(key,request), read=session.json;
         const obj = empty(),
           failed = [],
           range = "?startDate=" + from + "&endDate=" + to;
@@ -1423,15 +1438,16 @@
               start +
               "&limit=100",
           );
-          if (!Array.isArray(a)) throw Error("Garmin");
+          if(a==null) break;
+          if (!Array.isArray(a)) throw Error("Garmin 活動格式無效");
           for (const x of a) {
-            const kind = x.activityType?.typeKey || "other";
+            const kind = x.activityType?.typeKey || x.activityType?.key || "other";
             if (!x.startTimeLocal || !x.activityId) continue;
             obj.activities["g" + hash(String(x.activityId))] = {
               day: x.startTimeLocal.slice(0, 10),
-              kind, title:x.activityName,
+              kind, title:x.activityName, indoor:x.indoor===true || x.isIndoor===true,
               gear: x.gearName || x.gear?.displayName,
-              run: /running|treadmill|track_run/i.test(kind),
+              run: /running|treadmill|track_run|ultra_run|obstacle_run/i.test(kind),
               sec: Math.round(x.duration || 0),
               km: +((x.distance || 0) / 1000).toFixed(2),
               hr: Math.round(x.averageHR) || undefined,
@@ -1511,11 +1527,12 @@
         ];
         for (const [k, path, fn] of items)
           try {
-            fn(await read(path));
+            const result=await read(path);
+            if(result!=null) fn(result);
           } catch {
             failed.push(k);
           }
-        return { obj, failed };
+        return { obj, failed, client:session };
       }
       const mobileFetch = async (url, { method, headers }) => {
         let r = await net(url, method, headers);
@@ -1591,6 +1608,10 @@
           save();
         }
         if (ios) projectWidget();
+        if(ios && native.connected && native.activityImportID && native.activityImportID!==seenImport){
+          seenImport=native.activityImportID;
+          if(S.brand==="COROS") syncRoutes("COROS");
+        }
         if (
           !hold && !dlg.open &&
           view !== "play" &&
@@ -1629,7 +1650,7 @@
         draw();
       }
       async function syncWatch() {
-        if (busy) return;
+        if(busy || routeJob) return toast("同步進行中");
         if (ios && S.brand === "COROS") {
           send("native", { name: "coros" });
           return;
@@ -1642,11 +1663,13 @@
         draw();
         try {
           let from = shift(today, -29),
-            source = S.brand;
+            source = S.brand, client;
           if (source === "Garmin") {
             let key = await secret("garmin");
             if (!key) throw Error("請先輸入 Garmin 個人 API 金鑰");
-            let { obj, failed } = await garmin(key, from, today);
+            const result=await garmin(key,from,today);
+            const {obj,failed}=result;
+            client=result.client;
             mergeData(S.sources.Garmin, obj);
             S.linked = true;
             S.last = today;
@@ -1673,11 +1696,12 @@
                 S.assign[key] = shoe;
               }
           } else {
-            await corosAndroid(from);
+            client=await corosAndroid(from);
             S.cdate = today;
           }
           save();
           toast(brand() + " · " + S.status);
+          if(client) await syncRoutes(source,client);
         } catch (e) {
           toast("同步未完成，保留先前資料。" + e.message);
         } finally {
@@ -1836,7 +1860,7 @@
         let init = await call("initialize", {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "VitaDay", version: "1.22" },
+          clientInfo: { name: "VitaDay", version: "1.23" },
         });
         headers["MCP-Protocol-Version"] = init.protocolVersion;
         if (headers["Mcp-Session-Id"])
@@ -1851,7 +1875,7 @@
             endDate: b.replaceAll("-", ""),
           }),
           args = range(from, today);
-        let failed = [],
+        let failed = [], activitiesRead=false,
           n = 0;
         for (let [k, name, arg] of [
           ["acts", "querySportRecords", { ...args, limit: 100 }],
@@ -1886,6 +1910,7 @@
               throw Error(k);
             if (k === "plan") S.sources.COROS.plan = {};
             mergeData(S.sources.COROS, data);
+            if(k==="acts") activitiesRead=true;
             n++;
           } catch {
             failed.push(k);
@@ -1895,6 +1920,12 @@
         S.status = failed.length
           ? "部分未取得 · " + failed.join("、")
           : "同步完成";
+        if(activitiesRead) return {
+          async fit(args){
+            const result=await call("tools/call",{name:"queryActivityFitFileDownloadUrls",arguments:args});
+            return result.content.map(x=>x.text).join("\n");
+          }
+        };
       }
       function watch() {
         let gar = S.brand === "Garmin",
@@ -1964,7 +1995,7 @@
                 ? btn("解除連結（保留紀錄）", "unlink", "", "ghost")
                 : ""),
           ) +
-          card(
+          routeSettings()+card(
             head("補充紀錄") +
               btn("匯入跑步 TCX 檔", "file", "tcx") +
               btn("手動記錄跑步、睡眠與恢復", "manual", today) +
@@ -3471,6 +3502,57 @@
         return route.length?route.map(x=>[number(x.getAttribute("lat")),number(x.getAttribute("lon"))]):
           nodes(root,"Position").map(x=>["LatitudeDegrees","LongitudeDegrees"].map(k=>number(nodes(x,k)[0]?.textContent)));
       }
+      // Garmin returns a ZIP of the original activity. Inspect its directory in
+      // memory (sizes in local headers may be zero). Never extract files to disk.
+      async function activityFile(data){
+        const limit=8*1024*1024;
+        if(!data || data.length>Math.ceil(limit/3)*4) throw Error("活動檔過大或空白");
+        const binary=atob(data), bytes=new Uint8Array(binary.length);
+        for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+        if(bytes.length>limit || bytes.length<12) throw Error("活動檔大小異常");
+        const view=new DataView(bytes.buffer), u16=p=>view.getUint16(p,true), u32=p=>view.getUint32(p,true);
+        if(u32(0)!==0x04034b50) return bytes;
+        const bad=()=>{throw Error("活動壓縮檔格式錯誤")};
+        let e=bytes.length-22;
+        while(e>=0 && e>=bytes.length-65557 && (u32(e)!==0x06054b50 || e+22+u16(e+20)!==bytes.length)) e--;
+        if(e<0 || e<bytes.length-65557 || u32(e+4)!==0 || u16(e+10)>64) bad();
+        let p=u32(e+16);
+        for(let i=0;i<u16(e+10);i++){
+          if(p+46>e || u32(p)!==0x02014b50) bad();
+          const nameLen=u16(p+28), next=p+46+nameLen+u16(p+30)+u16(p+32);
+          if(next>e) bad();
+          const name=new TextDecoder().decode(bytes.subarray(p+46,p+46+nameLen));
+          if(!/\.fit$/i.test(name)||/(^|\/)\._/.test(name)){p=next;continue}
+          const method=u16(p+10),size=u32(p+24),len=u32(p+20),local=u32(p+42);
+          if((u16(p+8)&1) || !size || size>limit || local+30>p ||
+             u32(local)!==0x04034b50 || u16(local+8)!==method) bad();
+          const start=local+30+u16(local+26)+u16(local+28);
+          if(start+len>p) bad();
+          const raw=bytes.subarray(start,start+len);
+          let fit;
+          if(method===0 && size===len) fit=raw;
+          else if(method===8){
+            const reader=new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+            fit=new Uint8Array(size);
+            let offset=0;
+            while(true){
+              const {done,value}=await reader.read();
+              if(done) break;
+              if(offset+value.length>size){await reader.cancel();bad()}
+              fit.set(value,offset);offset+=value.length;
+            }
+            if(offset!==size) bad();
+          } else bad();
+          let crc=-1;
+          for(const byte of fit){
+            crc^=byte;
+            for(let bit=0;bit<8;bit++) crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+          }
+          if((~crc>>>0)!==u32(p+16)) bad();
+          return fit;
+        }
+        throw Error("原始活動沒有 FIT");
+      }
       // Read FIT record (global message 20) latitude and longitude in semicircles.
       function fitPoints(bytes){
         const bad=()=>{throw Error("FIT 格式錯誤")};
@@ -3537,7 +3619,7 @@
       function runTitle(r){
         return S.raceNames?.[r.ref] || r.title || r.kind || "跑步";
       }
-      const indoor=r=>r.sport===101||/indoor|treadmill|室內|跑步機/i.test(r.kind||"");
+      const indoor=r=>r.indoor || r.sport===101||/indoor|treadmill|virtual_running|室內|跑步機/i.test(r.kind||"");
       const routeOf=r=>indoor(r)?null:S.tracks?.[r.ref];
       const racePace=r=>r.km>0 && r.sec>0 ? clock(r.sec/r.km)+" /km" : "—";
       function parsePR(text){
@@ -3629,9 +3711,9 @@
           (indoor(r)?sub("室內跑步沒有戶外路線。"):route?
             trackSVG(route,false)+sub("北方朝上　·　綠色起點　·　紅色終點")+
             (ios?btn("開啟街道地圖","streetMap","","cta"):"")+btn("移除本機路線","removeTrack","","ghost"):
-            sub("還沒有 GPS 軌跡，可匯入這場活動的路線。")+
-            (r.label && !r.summaryOnly && [100,102,103].includes(r.sport)?
-              btn("從 COROS 下載此場 FIT 並顯示路線","requestFit","","cta"):"")+
+            sub(S.noTrack?.[r.ref]?"活動檔沒有 GPS 軌跡，可手動重試或匯入路線。":"還沒有 GPS 軌跡，可匯入這場活動的路線。")+
+            (canFit(r)?
+              btn("從 "+r.source+" 下載此場 FIT 並顯示路線","requestFit","","cta"):"")+
             btn("匯入 GPX 或 TCX 路線","file","route"))+
           btn("查看當日安排","day",r.day));
       }
@@ -3639,31 +3721,121 @@
         if(!r||indoor(r)) throw Error("這筆活動無法附加戶外路線");
         const track=thinTrack(points);
         if(!track) throw Error("檔案中沒有可用的 GPS 路線");
+        if(S.hiddenTracks) delete S.hiddenTracks[r.ref];
+        if(S.noTrack) delete S.noTrack[r.ref];
         (S.tracks??={})[r.ref]=track;
         save();draw();
         if(selectedRun===r) showRun(r);
       }
-      async function getFit(r){
-        if(!r.label || indoor(r)) return;
-        modal("下載活動路線",sub("正在讀取 COROS FIT 檔…"));
-        try {
+      let routeJob=false, fitProgress="", seenImport="";
+      const fitEnabled=source=>S.autoFit?.[source]===true;
+      const fitID=r=>r.source==="Garmin"?/^g(\d+)$/.exec(r.key)?.[1]:
+        r.source==="COROS" && [100,102,103].includes(r.sport)?r.label:null;
+      const canFit=r=>r.run && !r.summaryOnly && !indoor(r) && !!fitID(r);
+      function routeSettings(){
+        const source=S.brand, on=fitEnabled(source);
+        if(source==="Health") return "";
+        const connected=source==="Garmin"?S.linked:(ios?N.connected:S.cdate);
+        return card(head("同步 FIT 路線",tag(on?"已開啟":"未開啟"))+
+          sub("跟著 "+source+" 同步近 30 天的戶外跑步，優先補最新場次。只保存 GPS 路線，略過已取得和手動移除的路線。")+
+          (source==="COROS"?sub("每場會使用 COROS 每日 FIT 匯出額度。"):"")+
+          btn(on?"關閉自動同步":"開啟自動同步","autoFit",source,on?"wide":"wide cta")+
+          (fitProgress?sub(esc(fitProgress)):sub(esc(S.fitStatus?.[source]||""))+
+            (connected?btn("立即補齊近 30 天路線","fillRoutes",source,"wide ghost"):"")));
+      }
+      function fitCandidates(source,force){
+        if(source!==S.brand || !["Garmin","COROS"].includes(source)) return [];
+        const first=shift(today,-29);
+        return Object.entries(S.sources[source].activities)
+          .map(([key,r])=>activityRef(key,r))
+          .filter(r=>canFit(r) && r.day>=first && r.day<=today && (r.sec>0 || r.km>0) &&
+            !routeOf(r) && !S.hiddenTracks?.[r.ref] && (force || (!S.noTrack?.[r.ref] && S.fitAttempts?.[r.ref]!==today)))
+          .sort((a,b)=>b.day.localeCompare(a.day));
+      }
+      async function fetchTrack(r,client){
+        if(!canFit(r)) throw Error("這場沒有可下載的路線");
+        let data;
+        if(r.source==="Garmin"){
+          const api=client||await garminSession(await secret("garmin"));
+          data=await api.fit(fitID(r));
+        } else {
+          const args={labelId:r.label,sportType:r.sport};
           const raw=ios?await rpc("fitLink",{label:r.label,sport:r.sport}):
-            await corosAndroid(today,"queryActivityFitFileDownloadUrls",{labelId:r.label,sportType:r.sport});
-          const url=raw.match(/https:\/\/[^\s<>"'，]+/i)?.[0]?.replace(/[).,]+$/,"");
-          if(!url) throw Error();
-          if(selectedRun!==r || !dlg.open) return;
-          const data=await rpc("fitData",{url});
-          const binary=atob(data);
-          const bytes=new Uint8Array(binary.length);
-          for(let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
-          const points=fitPoints(bytes);
-          if(selectedRun===r && dlg.open) saveTrack(r,points);
-        } catch {
-          if(selectedRun===r && dlg.open) modal("未取得 GPS 路線",
-            sub("請檢查 COROS 授權、下載額度及戶外定位，也可改匯入 GPX 或 TCX。")+btn("返回活動","showSelected"));
+            client?await client.fit(args):await corosAndroid(today,"queryActivityFitFileDownloadUrls",args);
+          const url=raw.replaceAll("\\/","/").match(/https:\/\/[^\s<>"'，]+/i)?.[0]?.replace(/[).,\]]+$/,"");
+          if(!url) throw Error("未取得 FIT 連結");
+          data=await rpc("fitData",{url});
+        }
+        return thinTrack(fitPoints(await activityFile(data)));
+      }
+      function updateFitUI(){
+        if(!dlg.open && !hold && ["watch","record","achievements","day"].includes(view) &&
+           !document.activeElement.matches("input,select,textarea")) draw();
+      }
+      async function syncRoutes(source,client=null,force=false){
+        if(routeJob || source!==S.brand || (!force && !fitEnabled(source))) return;
+        const list=fitCandidates(source,force);
+        if(!list.length){
+          if(force) toast("近 30 天沒有待補的戶外跑步路線");
+          return;
+        }
+        routeJob=true;
+        let added=0,failed=0,noGPS=0,stopped="";
+        try {
+          S.fitAttempts=Object.fromEntries(Object.entries(S.fitAttempts||{}).filter(([,day])=>day===today));
+          if(source==="Garmin" && !client) client=await garminSession(await secret("garmin"));
+          for(const [i,r] of list.entries()){
+            if(source!==S.brand || (!force && !fitEnabled(source))){stopped="已停止";break}
+            if(routeOf(r) || S.hiddenTracks?.[r.ref]) continue;
+            fitProgress="正在同步路線 "+(i+1)+" / "+list.length;
+            if(view==="watch") updateFitUI();
+            S.fitAttempts[r.ref]=today;
+            try{
+              const track=await fetchTrack(r,client);
+              if(!track){(S.noTrack??={})[r.ref]=true;noGPS++;continue}
+              if(!routeOf(r) && !S.hiddenTracks?.[r.ref] && (force || fitEnabled(source))){
+                if(S.noTrack) delete S.noTrack[r.ref];
+                (S.tracks??={})[r.ref]=track;
+                added++;
+              }
+            } catch(e){
+              failed++;
+              if([401,403,429].includes(e.status)){stopped=e.message;break}
+              if(source==="COROS" && (e.message==="未取得 FIT 連結" || /COROS|tools\/call/.test(e.message))){
+                stopped="請檢查授權或匯出額度";break;
+              }
+            } finally {
+              // Checkpoint without asking the iOS widget to refresh for every file.
+              send("save",{text:JSON.stringify(S)});
+            }
+          }
+        } catch(e){stopped=e.message}
+        finally {
+          fitProgress="";routeJob=false;
+          const report="新增 "+added+" 條路線"+(noGPS?" · "+noGPS+" 場無定位":"")+
+            (failed?" · "+failed+" 場未取得":"")+(stopped?" · "+stopped:"");
+          (S.fitStatus??={})[source]=today+" · "+report;
+          save();updateFitUI();
+          if(source===S.brand) toast(source+" · "+report);
+          if(selectedRun && dlg.open && routeOf(selectedRun) && dlg.innerHTML.includes('data-k="requestFit"')) showRun(selectedRun);
         }
       }
-
+      async function getFit(r){
+        if(routeJob || busy) return toast("同步進行中，請稍後再試");
+        if(!canFit(r)) return;
+        routeJob=true;
+        modal("下載活動路線",sub("正在讀取 "+r.source+" FIT 檔…"));
+        try{
+          const track=await fetchTrack(r);
+          if(selectedRun===r && dlg.open){
+            if(!track) throw Error("缺少 GPS");
+            saveTrack(r,track);
+          }
+        } catch(e){
+          if(selectedRun===r && dlg.open) modal("未取得 GPS 路線",
+            sub(e.status?esc(e.message):"請檢查 "+r.source+" 授權、下載額度及戶外定位，也可改匯入 GPX 或 TCX。")+btn("返回活動","showSelected"));
+        } finally {routeJob=false}
+      }
       const levelOf = points=>Math.min(250,1+Math.floor(Math.max(0,points)/500));
       const levelBar = points=>bar(levelOf(points)===250?1:points%500/500);
       const levelText = points=>levelOf(points)===250?"已達最高等級":"距升級 "+(500-points%500)+" XP";
@@ -4471,7 +4643,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.22 (27)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
+                "VitaDay · 1.23 (28)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
               ),
           )
         );
@@ -4771,14 +4943,30 @@
           }
           case "showSelected":return showRun(selectedRun);
           case "streetMap":return send("streetMap",{points:routeOf(selectedRun)});
+          case "autoFit":
+            if(v!==S.brand) return;
+            (S.autoFit??={})[v]=!fitEnabled(v);
+            save();draw();
+            return toast(fitEnabled(v)?"下次同步時會一併下載 FIT 路線":"已關閉自動下載");
+          case "fillRoutes":
+            if(routeJob || busy || v!==S.brand) return toast("同步進行中");
+            if(!fitCandidates(v,true).length) return toast("近 30 天沒有待補的戶外跑步路線");
+            return modal("補齊近 30 天的路線？",
+              sub("共有 "+fitCandidates(v,true).length+" 場待補。"+(v==="COROS"?"每場會使用一次 COROS 匯出額度。":""))+
+              btn("開始下載","startRoutes",v,"cta")+btn("取消","close"));
+          case "startRoutes":
+            closeBox();
+            if(v===S.brand && !busy) return syncRoutes(v,null,true);
+            return;
           case "requestFit":
-            return modal("下載此場 FIT？",sub("使用一次 COROS FIT 匯出額度。只在手機保留這場的 GPS 路線。")+
+            return modal("下載此場 FIT？",sub((selectedRun.source==="COROS"?"使用一次 COROS FIT 匯出額度。":"")+"只在手機保留這場的 GPS 路線。")+
               btn("下載並繪製路線","getFit","","cta")+btn("取消","showSelected"));
           case "getFit": return getFit(selectedRun);
           case "removeTrack":
             return modal("移除本機路線？",sub("保留跑步紀錄與原始手錶資料。")+
               btn("確認移除","clearTrack","","danger")+btn("取消","showSelected"));
           case "clearTrack":
+            (S.hiddenTracks??={})[selectedRun.ref]=true;
             delete S.tracks[selectedRun.ref];save();draw();return showRun(selectedRun);
           case "nameRun":
             return modal("場次名稱",form("runName",field("title","賽事或活動",S.raceNames?.[selectedRun.ref]||"","text",
@@ -4820,12 +5008,14 @@
           case "url":
             return send("open", { url: v });
           case "brand":
-            if (!busy) setBrand(v);
+            if (!busy && !routeJob) setBrand(v);
+            else toast("請等同步完成再切換手錶");
             return;
           case "sync":
             return syncWatch();
           case "unlink":
-            if (busy) return;
+            if (busy || routeJob) return toast("請等同步完成");
+            if(S.autoFit) delete S.autoFit[S.brand];
             secret(S.brand === "Garmin" ? "garmin" : "coros", "").catch((e) =>
               toast(e.message),
             );
@@ -5180,6 +5370,7 @@
           if (!validDay(b.date)) throw Error("請確認日期");
           return changeSlot(lesson(v),b.old,b.date);
         } else if (k === "gar") {
+          if(busy || routeJob) return toast("請等同步完成");
           await secret("garmin", b.key.trim());
           f.reset();
           return syncWatch();
