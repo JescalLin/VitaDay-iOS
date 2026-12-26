@@ -354,6 +354,15 @@ struct PlanView: View {
                 NavigationLink(value: RitualDestination.mileage) {
                     VitaMenuRow(title: "跑量與每週目標", detail: "COROS 距離與運動月曆", symbol: "chart.bar.fill", tint: .ritualGreen)
                 }
+                NavigationLink { StridePaceView() } label: {
+                    VitaMenuRow(title: "跑力與配速", detail: "COROS 實績、VDOT 與跑力 v4 估算", symbol: "speedometer", tint: .orange)
+                }
+                NavigationLink { StrideVideoView() } label: {
+                    VitaMenuRow(title: "影片跟練", detail: "YouTube 課程、排課與打卡", symbol: "play.rectangle.fill", tint: .vitaCoral)
+                }
+                NavigationLink { StrideTrainingView() } label: {
+                    VitaMenuRow(title: "家庭訓練室", detail: "NAS 備賽建議、Garmin 與家庭帳號", symbol: "house.fill", tint: .vitaPurple)
+                }
                 NavigationLink(value: RitualDestination.races) {
                     VitaMenuRow(title: "賽事倒數", detail: "完賽目標、分段配速與裝備", symbol: "flag.checkered", tint: .vitaCoral)
                 }
@@ -695,6 +704,11 @@ private struct VitaDayVersionView: View {
         List {
             Section {
                 LabeledContent("VitaDay", value: Self.displayVersion)
+            }
+            Section("第 19 版 · 2026 年 12 月 26 日") {
+                Label("從 COROS 完跑紀錄選取實績，估算跑力與五種配速。", systemImage: "speedometer")
+                Label("影片跟練支援管理者排課、YouTube 連結與打卡。", systemImage: "play.rectangle.fill")
+                Label("連上家庭 NAS 查看備賽建議、共享課程與 Garmin 資料。", systemImage: "house.fill")
             }
             Section("第 18 版 · 2026 年 12 月 26 日") {
                 Label("星航 66 自動安排每日任務，支援計時、換題和心得。", systemImage: "sparkles")
