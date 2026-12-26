@@ -509,19 +509,52 @@
         animation: breathe 3s ease-in-out infinite;
       }
       .wave {
-        transform-origin: 109px 105px;
+        transform-origin: 128px 114px;
         animation: hello 4s ease-in-out infinite;
       }
-      .beaverHead {
-        transform-origin: 81px 90px;
+      .otterHead {
+        transform-origin: 90px 94px;
         animation: nod 6s ease-in-out infinite;
       }
-      .tail {
-        transform-origin: 65px 119px;
-        animation: wag 2.5s ease-in-out infinite alternate;
+      .bubble {
+        transform-origin: 82px 80px;
+        animation: snooze 3s ease-in-out infinite;
+      }
+      .duvet {
+        animation: lift 3s ease-in-out infinite;
+      }
+      .zzz {
+        animation: drift 3s ease-in-out infinite;
+      }
+      @keyframes snooze {
+        0%,
+        100% {
+          transform: scale(0.56);
+        }
+        50% {
+          transform: scale(1.04);
+        }
+      }
+      @keyframes drift {
+        0% {
+          opacity: 0;
+          transform: translate(4px, 5px);
+        }
+        45% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(-5px, -8px);
+        }
+      }
+      @keyframes lift {
+        50% {
+          transform: translateY(-1.8px);
+        }
       }
       .blink {
-        transform-origin: 82px 63px;
+        transform-origin: 88px 72px;
         animation: wink 4.8s infinite;
       }
       .glints {
@@ -3018,48 +3051,31 @@
             (list.some((x) => x.list) ? "，舊清單請點讀取影片" : ""),
         );
       }
-      const man = `<button type="button" class="buddy" data-k="tip" aria-label="點小海狸換個建議"><svg viewBox="0 0 170 151" role="img" aria-label="VITA 小海狸">
-<defs>
-<radialGradient id="fur" cx=".46" cy=".32" r=".73"><stop stop-color="#ffd08a"/><stop offset=".48" stop-color="#ec9349"/><stop offset=".82" stop-color="#c46531"/><stop offset="1" stop-color="#863a2b"/></radialGradient>
-<radialGradient id="cocoa" cy=".18" r=".9"><stop stop-color="#ce7445"/><stop offset=".9" stop-color="#6e3022"/></radialGradient>
-<radialGradient id="gloss" cx=".56" cy=".24" r=".72"><stop stop-color="#552720"/><stop offset=".62" stop-color="#281522"/><stop offset="1" stop-color="#683021"/></radialGradient>
-<radialGradient id="milk" cy=".36" r=".75"><stop stop-color="#fff7de"/><stop offset=".66" stop-color="#ffdcad"/><stop offset="1" stop-color="#f5af6e"/></radialGradient>
-<radialGradient id="blush"><stop stop-color="#ff766f"/><stop offset="1" stop-color="#ff8271" stop-opacity="0"/></radialGradient>
-<linearGradient id="lav" x2=".1" y2="1"><stop stop-color="#ede3ff"/><stop offset=".4" stop-color="#bd9aff"/><stop offset=".8" stop-color="#9872f6"/><stop offset="1" stop-color="#6338bb"/></linearGradient>
-<g id="ear"><circle cx="42" cy="34" r="14" fill="url(#cocoa)"/><circle cx="42" cy="35" r="8.5" fill="#683424"/></g>
-<g id="bead"><ellipse cx="58" cy="63" rx="10" ry="11" fill="url(#gloss)"/><circle cx="55" cy="59" r="3.3" fill="white"/><circle cx="62.5" cy="64" r="1.6" fill="#fff8ee"/></g>
-<path id="star" d="M0 -7Q1 -1 6 0Q1 1 0 7Q-1 -1 -6 0Q-1 1 0 -7"/>
-</defs>
-<circle cx="82" cy="75" r="63" fill="#c4bfff" opacity=".13"/>
-<ellipse cx="84" cy="138" rx="56" ry="6" fill="#1e1449" opacity=".55"/>
-<g class="glints" fill="#ffe5b2"><use href="#star" x="16" y="57"/><use href="#star" x="147" y="37"/><use href="#star" x="132" y="127"/></g>
-<g class="tail"><path d="M71 124C32 144 -6 106 7 90S40 88 71 124Z" fill="url(#cocoa)" stroke="#552c32" stroke-width="2"/>
-<path d="M8 101L23 87M13 111L34 91M21 118L43 97M29 124L52 105M8 93L37 123M19 87L50 118" stroke="#57252b" stroke-width="1.7" opacity=".6"/></g>
-<ellipse fill="url(#cocoa)" cx="82" cy="113" rx="31" ry="22"/>
-<g fill="url(#milk)" stroke="#9c6145" stroke-width="1.5"><ellipse cx="63" cy="132" rx="15" ry="8"/><ellipse cx="100" cy="132" rx="15" ry="8"/></g>
-<g class="cubby">
-<g class="wave"><path d="M104 98Q119 106 132 90" fill="none" stroke="#a35430" stroke-linecap="round" stroke-width="17"/>
-<g fill="url(#fur)"><circle cx="136" cy="87" r="13"/><circle cx="127" cy="80" r="5"/><circle cx="135" cy="76" r="5"/><circle cx="143" cy="79" r="5"/></g>
-<ellipse cx="136" cy="88" rx="6" ry="5" fill="#ffbc99"/></g>
-<path d="M58 91Q50 101 56 121Q79 131 109 121Q112 106 104 91" fill="url(#lav)"/>
-<path d="M75 110L81 117L87 110" fill="none" stroke="white" stroke-width="3.8" stroke-linejoin="round" stroke-linecap="round"/>
-<ellipse cx="53" cy="107" rx="12" ry="13" fill="url(#fur)"/><path d="M46 112Q51 118 59 114" stroke="#fff2df" fill="none" stroke-width="4"/>
-<g class="beaverHead">
-<use href="#ear"/><use href="#ear" transform="translate(164 0) scale(-1 1)"/>
-<path d="M31 55Q34 32 67 24Q65 19 58 18Q65 12 80 18Q82 12 74 9Q96 6 104 25Q128 31 133 55C158 102 108 105 82 105C50 105 8 96 31 55Z" fill="url(#fur)"/>
-<ellipse cx="42" cy="76" rx="16" ry="12" fill="url(#blush)"/><ellipse cx="122" cy="76" rx="16" ry="12" fill="url(#blush)"/>
-<path d="M30 51C25 35 55 26 82 26S139 35 134 51Q82 30 30 51" fill="url(#lav)" stroke="#e2c8ff" stroke-width=".8"/>
-<path d="M76 30L82 37L88 30" stroke="#fff" fill="none" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M51 49Q57 44 63 46M101 46Q108 44 113 49" stroke="#843423" stroke-width="3" fill="none" stroke-linecap="round"/>
-<g class="blink"><use href="#bead"/><use href="#bead" transform="translate(164 0) scale(-1 1)"/></g>
-<ellipse cx="82" cy="83" rx="29" ry="18" fill="url(#milk)"/>
-<path d="M70 79Q82 106 94 79Z" fill="#70211c"/>
-<path d="M76 89Q82 84 88 89Q82 96 76 89" fill="#ff8075"/>
-<rect x="75" y="76" width="6.6" height="9" rx="2" fill="#fff"/><rect x="82.4" y="76" width="6.6" height="9" rx="2" fill="#fff"/>
-<ellipse cx="72" cy="74" rx="12" ry="8" fill="url(#milk)"/><ellipse cx="92" cy="74" rx="12" ry="8" fill="url(#milk)"/>
-<path d="M73 67C73 60 91 60 91 67Q83 80 73 67" fill="url(#gloss)"/>
-<ellipse cx="80" cy="65" rx="3.6" ry="1.3" fill="#f8c2ad"/>
-</g></g></svg></button>`;
+      function buddy(sleeping = false) {
+        const nap = sleeping && tipIndex % 4 !== 2 && tipIndex % 4 !== 3;
+        return `<button type="button" class="buddy" data-k="tip" aria-label="點橘色小海獺換個建議"><svg viewBox="0 0 174 146" role="img" aria-label="橘色小海獺">
+ <defs>
+ <linearGradient id="citrus" x2=".15" y2="1"><stop stop-color="#ffc76d"/><stop offset=".62" stop-color="#ff9846"/><stop offset="1" stop-color="#fb7233"/></linearGradient>
+ <linearGradient id="paw" x2=".3" y2="1"><stop stop-color="#ff792a"/><stop offset="1" stop-color="#df461a"/></linearGradient>
+ <linearGradient id="duvet" x2=".4" y2="1"><stop stop-color="#c0d6ff"/><stop offset="1" stop-color="#7b81f5"/></linearGradient>
+ <path id="shine" d="M0 -6Q1 -1 6 0Q1 1 0 6Q-1 1 -6 0Q-1 -1 0 -6"/>
+ </defs>
+ <g class="glints" fill="#ffdea2"><use href="#shine" x="25" y="42"/><use href="#shine" x="149" y="18"/><use href="#shine" x="155" y="104"/></g>
+ ${nap ? '<path d="M7 72Q0 65 19 60L102 23Q122 13 123 29L159 94L39 134Z" fill="#afaeff"/><path d="M13 70Q35 71 56 126Q33 128 13 70" fill="#8c87ed"/><g class="zzz" fill="#f7ebff" font-weight="700"><text x="34" y="35" font-size="17">z</text><text x="47" y="24" font-size="22">Z</text></g>' : '<ellipse cx="87" cy="133" rx="63" ry="7" fill="#211345" opacity=".43"/>'}
+ <g class="cubby"><g transform="rotate(${nap ? -19 : -10} 90 83)">
+ <g class="otterHead">
+ <path d="M39 57Q39 45 51 46C70 22 109 22 128 46Q141 45 140 58C169 111 131 133 90 134C47 134 11 112 39 57Z" fill="url(#citrus)"/>
+ <path d="M43 53L45 52M43 56L44 56M134 52L132 51M136 55L135 55" stroke="#ed6c2c" stroke-width="2.3" stroke-linecap="round"/>
+ <g fill="#ffad94"><ellipse cx="52" cy="83" rx="7" ry="4"/><ellipse cx="128" cy="83" rx="7" ry="4"/></g>
+ ${nap ? '<path d="M54 71Q59 76 64 71M115 71Q120 76 125 71" fill="none" stroke="#211548" stroke-width="3.3" stroke-linecap="round"/><ellipse cx="90" cy="92" rx="3" ry="2.3" fill="none" stroke="#ab5239" stroke-width="2"/>' : '<g fill="#211548" class="blink"><rect x="61" y="68" width="4.6" height="8" rx="2.3"/><rect x="114" y="68" width="4.6" height="8" rx="2.3"/></g><path d="M90 82Q90 90 84 89M90 82Q90 90 96 89" fill="none" stroke="#8d4336" stroke-width="2.3" stroke-linecap="round"/>'}
+ <path d="M77 78C80 63 99 63 103 78C106 88 74 88 77 78Z" fill="#24184f"/>
+ ${nap ? '<g class="bubble"><path d="M82 80C67 77 76 62 64 61C51 60 50 81 65 82Q74 83 82 80" fill="#7acbff"/><path d="M60 68Q58 73 64 75" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/></g>' : ""}
+ </g>
+ ${nap ? "" : '<ellipse cx="57" cy="107" rx="13" ry="23" transform="rotate(18 57 107)" fill="url(#paw)"/><g class="wave"><ellipse cx="135" cy="96" rx="13" ry="26" transform="rotate(22 135 96)" fill="url(#paw)"/></g>'}
+ </g></g>
+ ${nap ? '<g class="duvet"><path d="M31 130Q73 83 166 80Q173 99 158 116Q127 151 31 138Z" fill="#d6ddff"/><path d="M37 138Q86 91 168 88Q166 149 37 138" fill="url(#duvet)"/><g fill="url(#paw)"><ellipse cx="61" cy="111" rx="15" ry="9" transform="rotate(-26 61 111)"/><ellipse cx="132" cy="84" rx="15" ry="9" transform="rotate(-11 132 84)"/></g></g>' : ""}
+ </svg></button>`;
+      }
       const quotes = [
         ["人沒有極限。", "基普喬格 · INEOS 1:59"],
         [
@@ -3152,7 +3168,7 @@
           weekly = distance(w[0], w[6]),
           tips = info();
         return (
-          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${1 + Math.floor(level / 500)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${man}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${bar((level % 500) / 500)}${row(sub("今日 +" + S.xp[today] + " XP　·　距升級 " + (500 - (level % 500))), btn("今日安排 →", "day", today, "cta"))}</section>` +
+          `<section class="hero stack"><div class="row"><div class="grow"><div class="bar">VITA　·　LV ${1 + Math.floor(level / 500)}</div><h2>${esc(t.external ? t.work : types[t.type])}</h2><b class="mint">${esc(pace(t.type, current(), t.dist))} ${t.km ? " · " + km(t.km) + " km" : ""}</b>${sub(t.src + (t.work && t.type !== "-" && !t.external ? " · " + t.work : ""))}</div>${buddy(t.type === "-" || tipIndex % 4 === 1)}</div><div class="speech row"><p>${esc(tips[tipIndex % tips.length])}</p>${btn("換一句", "tip", "", "ghost")}</div>${bar((level % 500) / 500)}${row(sub("今日 +" + S.xp[today] + " XP　·　距升級 " + (500 - (level % 500))), btn("今日安排 →", "day", today, "cta"))}</section>` +
           card(
             head("本週訓練", tag(weekly + " km")) +
               '<div class="week">' +
@@ -3605,7 +3621,7 @@
             "找一位朋友聊聊近況",
           ];
           return card(
-            row(head("今日健康任務"), man) +
+            row(head("今日健康任務"), buddy()) +
               sub(
                 "完成 3 項獲得今天的升級加成。累計 " +
                   Object.values(S.boost || {}).filter((a) => a.length >= 3)
