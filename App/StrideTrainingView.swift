@@ -4,6 +4,7 @@ import WidgetKit
 import UniformTypeIdentifiers
 import ImageIO
 import MapKit
+import AVFoundation
 
 // An isolated GET session without credentials. Only validated images or FIT data can be returned.
 private final class MediaLoader: NSObject, URLSessionTaskDelegate {
@@ -77,6 +78,59 @@ private final class MediaLoader: NSObject, URLSessionTaskDelegate {
     var snapshot: () -> [String:Any] = { [:] }
     weak var browser: WKWebView?
     weak var store: Store?
+    // AVAudioPlayer owns the hardware-clocked loop even when WebKit is suspended.
+    private var beatPlayer: AVAudioPlayer?
+    private var beatRate = 0
+    private var observingBeat = false
+    private var currentBeat: Int { beatPlayer?.isPlaying == true ? beatRate : 0 }
+    private func stopBeat() {
+        beatPlayer?.stop()
+        if beatPlayer != nil {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
+        beatPlayer = nil
+        beatRate = 0
+    }
+    @objc nonisolated private func beatInterrupted(_ note: Notification) {
+        if note.name == AVAudioSession.routeChangeNotification {
+            guard let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
+        } else if note.name == AVAudioSession.interruptionNotification {
+            guard let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  kind == AVAudioSession.InterruptionType.began.rawValue else { return }
+        }
+        // Audio route notifications can arrive on a secondary thread.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.beatPlayer != nil else { return }
+            self.stopBeat()
+            self.script("cadenceState",[0])
+        }
+    }
+    private func setBeat(_ message: [String:Any]) throws {
+        guard let spm = message["spm"] as? Int else { throw URLError(.badServerResponse) }
+        if spm == 0 { stopBeat(); return }
+        guard (60...240).contains(spm), let raw = message["wave"] as? String,
+              raw.count < 260000, let data = Data(base64Encoded:raw),
+              data.count == 44 + 2 * Int((5760000.0 / Double(spm)).rounded()) else {
+            throw URLError(.cannotDecodeContentData)
+        }
+        if !observingBeat {
+            observingBeat = true
+            for event in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification,
+                          AVAudioSession.mediaServicesWereResetNotification] {
+                NotificationCenter.default.addObserver(self,selector:#selector(beatInterrupted(_:)),name:event,object:nil)
+            }
+        }
+        let next = try AVAudioPlayer(data:data)
+        next.numberOfLoops = -1
+        let audio = AVAudioSession.sharedInstance()
+        try audio.setCategory(.playback,mode:.default,options:[.mixWithOthers])
+        try audio.setActive(true)
+        beatPlayer?.stop()
+        beatPlayer = next
+        guard next.prepareToPlay(), next.play() else { throw URLError(.cannotOpenFile) }
+        beatRate = spm
+    }
     private var pendingWater = false
     private var pendingBoost = false
     var routePoints = [CLLocationCoordinate2D]()
@@ -167,6 +221,15 @@ private final class MediaLoader: NSObject, URLSessionTaskDelegate {
               let action = value["action"] as? String else { return }
         let key = value["key"] as? String ?? ""
         switch action {
+        case "beatStatus": script("cadenceState",[currentBeat])
+        case "cadence":
+            do {
+                try setBeat(value)
+                script("response",[key,currentBeat])
+            } catch {
+                stopBeat()
+                script("response",[key,"","無法播放步頻音，請重新開始"])
+            }
         case "playlist": readList(value["list"] as? String ?? "",key:key)
         case "cancelPlaylist":
             let previous = previewKey
@@ -349,7 +412,7 @@ struct MobileScreen: UIViewRepresentable {
     let bridge: MobileBridge
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
-        cfg.applicationNameForUserAgent = "VitaDay/1.25 (+https://github.com/JescalLin/VitaDay-iOS)"
+        cfg.applicationNameForUserAgent = "VitaDay/1.26 (+https://github.com/JescalLin/VitaDay-iOS)"
         cfg.allowsInlineMediaPlayback = true
         cfg.allowsPictureInPictureMediaPlayback = true
         cfg.userContentController.add(bridge,name:"vita")

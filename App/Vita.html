@@ -296,6 +296,7 @@
         background: #040414c7;
       }
       #msg {
+        pointer-events: none;
         position: fixed;
         left: 10%;
         right: 10%;
@@ -966,6 +967,22 @@
       .coachChips button{font-size:14px;min-height:41px;padding:8px 12px;border-radius:20px}
       .coachCompose textarea{margin:0;line-height:1.55;scroll-margin-bottom:220px}
       .coachCompose .cta{padding-inline:22px}
+      .forty{background:linear-gradient(145deg,#302419,#1b1b1e 52%);border-color:#534333}
+      .forty .line i{background:linear-gradient(90deg,#ff9854,#ffcf88)}
+      .forty details summary{font-size:14px;color:#ffc192;cursor:pointer;padding-block:5px}
+      .fortyCount{font-size:23px;letter-spacing:-.4px}
+      .fortyCount small{display:inline;font-size:16px}
+      .forty .sep{padding:0;margin:2px 0}
+      #beatTool{gap:14px;background:radial-gradient(ellipse at 50% 16%,#203f42,#1b1b1f 55%)}
+      #beatTool input[type=range]{accent-color:var(--m);width:100%;padding:0;margin:0;min-height:36px}
+      .beatNumber{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center}
+      .beatNumber button{height:52px;border-radius:50%;font-size:24px;padding:0}
+      .beatNumber strong{font-size:clamp(52px,16vw,70px);font-weight:850;line-height:1.1;color:#8bf1ea}
+      .beatPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+      .beatPresets button{padding-inline:0}
+      .beatBanner{background:#142e2e;border-radius:17px;padding:6px 10px}
+      .beatBanner button:last-child,.stopBeat{background:#ffc097;color:#2b1820}
+      #beatStatus:empty{display:none}
     </style>
   </head>
   <body>
@@ -1049,7 +1066,7 @@
             timeout = setTimeout(() => {
               delete pending[key];
               reject(Error("連線逾時"));
-            }, action==="activityHistory"?1800000:action==="coachWeek"?190000:action==="coachAsk"?90000:48000);
+            }, action==="cadence"?5000:action==="activityHistory"?1800000:action==="coachWeek"?190000:action==="coachAsk"?90000:48000);
           pending[key] = (r, e) => {
             clearTimeout(timeout);
             delete pending[key];
@@ -1143,6 +1160,7 @@
       function go(k, remember = true) {
         closeBox();
         if(hold) endHold(true);
+        if(view!==k)$("#msg").hidden=true;
         if (remember && view !== k) backstack.push(view);
         if(k==="water") drinkDate="";
         view = k;
@@ -1160,7 +1178,7 @@
       }
       const playlist = "PLYIXFg29-8qj1vDNI6GZNjaPdQkJsdeSb",
         names = {
-          coach:"VITA 教練", home: "今日",
+          cadence:"步頻器", coach:"VITA 教練", home: "今日",
           record: "紀錄",
           train: "訓練",
           video: "跟練",
@@ -1660,6 +1678,7 @@
             } catch {}
           save();
         }
+        if(ios||android)send("beatStatus");
         migrateLists();
         save();
         refresh(N);
@@ -1928,7 +1947,7 @@
         let init = await call("initialize", {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "VitaDay", version: "1.25" },
+          clientInfo: { name: "VitaDay", version: "1.26" },
         });
         headers["MCP-Protocol-Version"] = init.protocolVersion;
         if (headers["Mcp-Session-Id"])
@@ -4138,7 +4157,7 @@
         return card(head("任務歷程",tag(history.length+" 次"))+
           (history.map(h=>{
             const m=missions.find(x=>x.id===h.id), complete=h.status==="claimed";
-            const status=complete?"已領取 +"+h.reward+" XP":h.end?"已放棄":h.progress>=m.target?"待領取":"進行中";
+            const status=complete?"已領取 +"+taskXP(h.reward,h.end)+" XP":h.end?"已放棄":h.progress>=m.target?"待領取":"進行中";
             return '<div class="sep">'+row("<b>"+esc(h.title||m?.title||h.id)+"</b>",tag(status))+
               sub([h.start&&h.start+" 接取",h.end&&h.end+(complete?" 完成":" 放棄"),h.source].filter(Boolean).join(" · "))+
               (m&&h.progress!=null?bar(h.progress/m.target)+sub(h.progress+" / "+m.target+" "+m.unit):"")+"</div>";
@@ -4147,7 +4166,7 @@
       }
       function medals(best,history){
         const lv=levelOf(xp()),kmTotal=sum(allRuns().map(([,x])=>+x.km));
-        const claims=history.filter(h=>h.status==="claimed").length;
+        const claims=sum(history.filter(h=>h.status==="claimed").map(h=>h.rounds||1));
         const videos=sum(S.lessons.map(x=>Object.values(x.done||{}).filter(Boolean).length));
         return [
           ...raceClasses.map(([name],i)=>[name+" 完賽","留下 "+name+" 成績",best[i]?1:0,1,name]),
@@ -4266,8 +4285,92 @@
         {id:"sum10",title:"累積跑 10K",target:10,unit:"km",reward:80},
         {id:"days3",title:"跑步 3 天",target:3,unit:"天",reward:100}
       ];
+      // One permanent ledger across watches. Per-day maximum avoids paying twice
+      // for the same set of activities mirrored through Health Connect.
+      const fortyMeters=40000;
+      function fortyProgress(){
+        const days=new Map();
+        const accumulate=(activities)=>{
+          const map=new Map();
+          for(const r of Object.values(activities||{})){
+            const meters=Math.round(Number(r.km)*1000);
+            if(!r.run||!r.day||r.day>today||!Number.isSafeInteger(meters)||meters<=0)continue;
+            map.set(r.day,(map.get(r.day)||0)+meters);
+          }
+          return map;
+        };
+        for(const source of Object.values(S.sources)){
+          for(const [day,meters] of accumulate(source.activities)){
+            days.set(day,Math.max(days.get(day)||0,meters));
+          }
+        }
+        const total=sum([...days.values()])+sum([...accumulate(S.manual).values()]);
+        const claimed=S.forty?.claimed||0;
+        const delta=Math.max(0,total-claimed*fortyMeters);
+        return {total,claimed,ready:Math.floor(delta/fortyMeters),partial:delta%fortyMeters,
+          next:Math.max(0,(Math.max(claimed,Math.floor(total/fortyMeters))+1)*fortyMeters-total)};
+      }
+      const fortyKm=meters=>Number((meters/1000).toFixed(3));
+      function claimForty(){
+        if(!S.features.boost)return;
+        const p=fortyProgress();
+        if(!p.ready)return;
+        const bag=S.forty??={claimed:0,double:0,token:0,days:{}};
+        const day=bag.days[today]??={};
+        // Claim all completed rounds atomically, including imported history.
+        let doubles=0;
+        for(let i=0;i<p.ready;i++)if(Math.random()<0.5)doubles++;
+        bag.claimed+=p.ready;
+        bag.double+=doubles;
+        bag.token+=p.ready-doubles;
+        day.rounds=(day.rounds||0)+p.ready;
+        (S.questHistory??=[]).push({id:"forty",end:today,title:"40 公里 · 第 "+(p.claimed+1)+
+          (p.ready>1?"–"+bag.claimed:"")+" 輪",status:"claimed",rounds:p.ready,reward:p.ready*100,
+          source:"雙倍卡 × "+doubles+" · 兌換券 × "+(p.ready-doubles)});
+        commit();
+        modal("里程獎勵已入袋",head("完成 "+p.ready+" 輪",tag("+"+taskXP(p.ready*100)+" XP"))+
+          (doubles?row("當日雙倍卡",tag("× "+doubles)):"")+
+          (p.ready>doubles?row("80 XP 兌換券",tag("× "+(p.ready-doubles))):"")+
+          sub("已為下一輪保留 "+fortyKm(p.partial)+" 公里。")+btn("查看道具","close","","cta"));
+      }
+      function fortyItem(item,confirm=false){
+        const bag=S.forty;
+        if(!S.features.boost||!["double","token"].includes(item)||!bag?.[item])return;
+        const d=bag.days[today]||{}, twice=item==="double";
+        if(twice&&d.doubled)return;
+        if(!confirm)return modal(twice?"啟用當日雙倍卡？":"兌換 80 XP？",
+          sub(twice?"今天已獲得和接下來取得的每日、跑步與里程任務 XP 都會加倍。到午夜結束，每日限用一次。":"使用一張兌換券，立即增加 80 XP。兌換不享雙倍加成。")+
+          btn(twice?"今天加倍":"確認兌換","fortyUse",item,"cta")+btn("取消","close"));
+        if(!dlg.open)return;
+        bag[item]--;
+        if(twice)d.doubled=true;
+        else d.redeemed=(d.redeemed||0)+1;
+        bag.days[today]=d;
+        commit();
+        toast(twice?"今日任務 XP 已加倍":"已兌換 +80 XP");
+      }
+      const taskXP=(amount,day=today)=>amount*(S.forty?.days?.[day]?.doubled?2:1);
+      const dailyEarned=day=>(S.xp[day]||0)+bonusXP(day)+(S.forty?.days?.[day]?.rounds||0)*100;
+      function earnedXP(day){
+        const d=S.forty?.days?.[day];
+        return taskXP(dailyEarned(day),day)+(d?.redeemed||0)*80;
+      }
+      function fortyPanel(){
+        const p=fortyProgress(),bag=S.forty||{}, active=bag.days?.[today]?.doubled;
+        return '<section class="stack questCard forty">'+head("每 40 公里",tag("常駐任務"))+
+          sub("每輪 +"+taskXP(100)+" XP 和 1 件隨機道具，免接取、不限期。")+
+          (p.ready?btn("領取 "+p.ready+" 輪獎勵　+"+taskXP(p.ready*100)+" XP","fortyClaim","","wide cta"):"")+
+          row('<b class="fortyCount">'+fortyKm(p.partial)+' <small>/ 40 km</small></b>',sub((p.ready?"下一輪還差 ":"還差 ")+fortyKm(p.next)+" km"))+
+          bar(p.partial/fortyMeters)+
+          '<details><summary>累計 '+fortyKm(p.total)+' km　·　已領 '+p.claimed+' 輪</summary>'+
+          sub("計入所有已匯入的跑步。跨裝置同一天取最高來源跑量，再加上補登。請勿重複補登。只算實跑，不計課表、打卡或騎車。刪除紀錄後，已領里程不會重發。")+"</details>"+
+          '<div class="sep"></div>'+head("我的道具",active?tag("今日任務 ×2"):"")+
+          row("<b>當日雙倍卡 × "+(bag.double||0)+"</b>"+sub("含今日已取得的任務 XP"),active?tag("已啟用"):bag.double?btn("加倍","fortyAsk","double"):sub("未取得"))+
+          row("<b>XP 兌換券 × "+(bag.token||0)+"</b>"+sub("每張 +80 XP，不再加倍"),bag.token?btn("兌換","fortyAsk","token"):sub("未取得"))+
+          (bag.days?.[today]?.redeemed?sub("今天已兌換 "+bag.days[today].redeemed*80+" XP"):"")+"</section>";
+      }
       const bonusXP = day=>sum(Object.values(S.questAwards?.[day]||{}));
-      const todayXP = ()=> (S.xp[today]||0)+bonusXP(today);
+      const todayXP = ()=>earnedXP(today);
       function questRuns(quest) {
         const prior=new Set(quest.before);
         return [...Object.entries(S.sources[quest.source].activities).map(([id,r])=>["watch:"+id,r]),
@@ -4297,7 +4400,7 @@
           (S.questAwards[today]??={})[key]=m.reward;
           finishQuest(m,active,"claimed");
           delete S.quests[key];
-          toast("完成「"+m.title+"」　+"+m.reward+" XP");
+          toast("完成「"+m.title+"」　+"+taskXP(m.reward)+" XP");
         } else if (action==="dropQuest" && active) {
           finishQuest(m,active,"dropped");
           delete S.quests[key];
@@ -4311,7 +4414,7 @@
           : ready ? btn("領取獎勵","claimQuest",m.id,"cta") : btn("放棄","askDropQuest",m.id,"ghost");
         const text=got?"明天可再接":!active?"尚未接取":
           (active.source==="Health"?"Health Connect":active.source)+" · "+active.start.slice(5).replace("-","/")+" 起";
-        return '<div class="stack questCard">'+row("<b>"+m.title+'</b>　<span class="questBadge">+'+m.reward+' XP</span>'+sub(text),command)+
+        return '<div class="stack questCard">'+row("<b>"+m.title+'</b>　<span class="questBadge">+'+taskXP(m.reward)+' XP</span>'+sub(text),command)+
           (active?bar(progress/m.target)+sub((ready?"已達標　":"")+progress+" / "+m.target+" "+m.unit):"")+"</div>";
       }
       const nativeDaily=()=>ios && N.boostTotal>0;
@@ -4389,11 +4492,11 @@
           Object.entries(r.notes||{}).reverse().map(([d,t])=>sub(d+"　"+t)).join(""));
       }
       function boostPage() {
-        const level=xp(), earned=bonusXP(today);
+        const level=xp(), earned=todayXP()-(S.xp[today]||0);
         return card(row('<div class="bar">VITA　·　LV '+levelOf(level)+'</div>'+
-          "<h2>今日 +"+todayXP()+" XP</h2>"+sub("含跑步任務獎勵 "+earned+" XP"),buddy())+
+          "<h2>今日 +"+todayXP()+" XP</h2>"+sub("含任務與道具加成 "+earned+" XP"),buddy())+
           levelBar(level)+row(sub("累計 "+level+" XP · "+levelText(level)),btn("成就","go","achievements","ghost")))+
-          dailyPanel()+
+          fortyPanel()+dailyPanel()+
           card(head("跑步任務",tag("額外 XP"))+
             sub("接取後再同步或補登跑步。可跨日累積，每項任務每天限領一次。")+
             missions.map(missionRow).join('<div class="sep"></div>'));
@@ -4420,7 +4523,8 @@
           S.xp[today] = amount;
           save();
         }
-        return sum(Object.values(S.xp))+sum(Object.keys(S.questAwards||{}).map(bonusXP));
+        const days=new Set([...Object.keys(S.xp),...Object.keys(S.questAwards||{}),...Object.keys(S.forty?.days||{})]);
+        return sum([...days].map(earnedXP));
       }
       const titles = {
         race:"賽事倒數", week:"本週訓練", load:"訓練量評估", recovery:"體力恢復",
@@ -5097,9 +5201,104 @@
           ),
         );
       }
+      // PCM clicks, four beats per loop. Timing is driven by the native audio
+      // device, not WebView timers, so locking the screen does not slow the beat.
+      function cadenceWave(spm,volume,accent){
+        const rate=24000,beat=rate*60/spm,frames=Math.round(4*beat);
+        const buf=new ArrayBuffer(44+frames*2),v=new DataView(buf);
+        function word(i,s){for(let j=0;j<s.length;j++)v.setUint8(i+j,s.charCodeAt(j))}
+        word(0,"RIFF");v.setUint32(4,36+frames*2,true);word(8,"WAVEfmt ");
+        v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+        v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);
+        v.setUint16(32,2,true);v.setUint16(34,16,true);word(36,"data");v.setUint32(40,frames*2,true);
+        for(let b=0;b<4;b++){
+          const first=accent&&b===0,freq=first?1480:1020,start=Math.round(beat*b);
+          for(let j=0;j<960;j++){
+            const t=j/rate,env=Math.min(1,j/18)*Math.exp(-155*t)*Math.min(1,(960-j)/50);
+            const sample=Math.sin(2*Math.PI*freq*t)*env*volume*(first?260:210);
+            v.setInt16(44+2*(start+j),Math.round(sample),true);
+          }
+        }
+        return new Uint8Array(buf);
+      }
+      function cadence64(p){
+        const bytes=cadenceWave(p.spm,p.volume,p.accent);
+        let raw="";
+        for(let i=0;i<bytes.length;i+=4096)raw+=String.fromCharCode(...bytes.subarray(i,i+4096));
+        return btoa(raw);
+      }
+      let playingSPM=0,beatBusy=false,nextBeat=null,previewBeat=null;
+      const beatRequested=()=>nextBeat===null?!!playingSPM:nextBeat;
+      const beatPrefs=()=>S.cadence??={spm:180,volume:45,accent:false};
+      function cadenceState(spm){
+        playingSPM=Number(spm)||0;
+        if($("#beatTool")?.isConnected)$("#beatTool").innerHTML=beatControls();
+        if($("#beatStatus")?.isConnected)$("#beatStatus").innerHTML=beatBanner();
+      }
+      async function playBeat(start){
+        // Keep the latest slider position or stop command while the native side replies.
+        if(beatBusy){nextBeat=start;return}
+        const p=beatPrefs();
+        beatBusy=true;
+        if(start && !playingSPM)cadenceState(p.spm);
+        try{
+          if(ios||android){
+            const n=await rpc("cadence",start?{spm:p.spm,wave:cadence64(p)}:{spm:0});
+            cadenceState(n);
+          }else{
+            previewBeat?.pause();
+            if(start){
+              previewBeat=new Audio("data:audio/wav;base64,"+cadence64(p));
+              previewBeat.loop=true;await previewBeat.play();
+            }
+            cadenceState(start?p.spm:0);
+          }
+        }catch(e){cadenceState(0);toast(e.message||"無法播放步頻音，請檢查音訊輸出");send("beatStatus")}
+        finally{
+          beatBusy=false;
+          const requested=nextBeat;
+          nextBeat=null;
+          if(requested!==null)await playBeat(requested);
+          else cadenceState(playingSPM);
+        }
+      }
+      function changeBeat(key,value){
+        const resume=beatRequested(),p=beatPrefs();
+        if(key==="accent")p.accent=!p.accent;
+        else if(key==="volume")p.volume=Math.max(5,Math.min(100,Math.round(+value)||45));
+        else p.spm=Math.max(60,Math.min(240,Math.round(+value)||180));
+        save();cadenceState(playingSPM);
+        if(resume)playBeat(true);
+      }
+      function beatControls(){
+        const p=beatPrefs();
+        return head("跑步步頻器",tag(beatBusy?"調整中":playingSPM?"播放中":"待機"))+
+          '<div class="beatNumber">'+btn("−","beatAdjust","-1")+
+          '<div><strong id="spmText">'+p.spm+'</strong>'+sub("步／分")+"</div>"+
+          btn("＋","beatAdjust","1")+"</div>"+
+          '<input aria-label="每分鐘步數" id="beatRate" type="range" min="60" max="240" step="1" value="'+p.spm+'">'+
+          '<div class="beatPresets">'+[160,170,180,190].map(n=>btn(n,"beatPreset",n,p.spm===n?"cta":"")).join("")+"</div>"+
+          row("提示音量",'<b id="volumeText">'+p.volume+'%</b>')+
+          '<input aria-label="提示音量" id="beatVolume" type="range" min="5" max="100" step="5" value="'+p.volume+'">'+
+          row("每 4 步首拍加重",btn(p.accent?"已開啟":"已關閉","beatAccent","",p.accent?"cta":""))+
+          btn(playingSPM?"停止節拍":"開始節拍","beatToggle","",playingSPM?"stopBeat":"cta")+
+          sub("每一步響一聲，左右腳都算。可在鎖屏或切換 App 後持續播放。先調低媒體音量再試聽。");
+      }
+      function beatBanner(){
+        return playingSPM&&view!=="cadence"?'<div class="row beatBanner">'+btn("步頻器 · "+playingSPM+" 步／分","go","cadence","ghost")+btn("停止","beatStop")+"</div>":"";
+      }
+      document.addEventListener("input",e=>{
+        if(e.target.id==="beatRate")$("#spmText").textContent=e.target.value;
+        if(e.target.id==="beatVolume")$("#volumeText").textContent=e.target.value+"%";
+      });
+      document.addEventListener("change",e=>{
+        if(e.target.id==="beatRate")changeBeat("spm",e.target.value);
+        if(e.target.id==="beatVolume")changeBeat("volume",e.target.value);
+      });
       function train() {
         let f = current();
         return (
+          tap("步頻器　·　"+beatPrefs().spm+" 步／分","go","cadence")+
           card(
             head("跑力與備賽", tag(f ? "VDOT " + f.v : "加入成績")) +
               tap("跑力計算與訓練配速", "go", "power") +
@@ -5173,7 +5372,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.25 (30)　運動紀錄保存在本機。線上問答會將選定的內容傳至 OpenAI。",
+                "VitaDay · 1.26 (31)　運動紀錄保存在本機。線上問答會將選定的內容傳至 OpenAI。",
               ),
           )
         );
@@ -5419,6 +5618,7 @@
             train,
             video,
             me, achievements, coach:coachView,
+            cadence:()=>'<section id="beatTool" class="stack">'+beatControls()+'</section>',
             power,
             plan: cycle,
             gear,
@@ -5433,7 +5633,7 @@
           (tabs.includes(view)
             ? (view==="home"?btn("編輯","sortHome","","ghost"):"")+btn(esc(busy || brand()) + " ›", "go", "watch")
             : view==="coach"?btn("設定","coachPrefs","","ghost"):"<i></i>") +
-          '</header><div class="stack">' +
+          '</header><div class="stack"><div id="beatStatus">'+beatBanner()+'</div>' +
           (["train","video"].includes(view) ? '<div class="segments">'+
             btn("訓練計畫","switchTraining","train",view==="train"?"chosen":"")+
             btn("影片跟練","switchTraining","video",view==="video"?"chosen":"")+"</div>" : "")+
@@ -5460,6 +5660,14 @@
       document.addEventListener("input",e=>{if(e.target.id==="coachText")coach.draft=e.target.value});
       function act(k, v) {
         switch (k) {
+          case "fortyClaim":return claimForty();
+          case "fortyAsk":return fortyItem(v);
+          case "fortyUse":return fortyItem(v,true);
+          case "beatToggle":return playBeat(!beatRequested());
+          case "beatStop":return playBeat(false);
+          case "beatPreset":return changeBeat("spm",v);
+          case "beatAdjust":return changeBeat("spm",beatPrefs().spm+Number(v));
+          case "beatAccent":return changeBeat("accent");
           case "openCoach":return openCoach();
           case "coachPrefs":return openCoach(true);
           case "coachSave":return saveCoach();
@@ -5978,6 +6186,10 @@
       document.addEventListener("click", (e) => {
         if(Date.now()<blockTapUntil && !dlg.open) return;
         let b = e.target.closest("[data-k]");
+        if(/^(forty|claimQuest)/.test(b?.dataset.k) && today!==now()){
+          closeBox();today=now();reset();draw();
+          return toast("已跨日，請重新確認今天的任務與獎勵");
+        }
         if (b) act(b.dataset.k, b.dataset.v);
       });
       document.addEventListener("submit", (e) => {
@@ -6029,7 +6241,9 @@
       }
       document.addEventListener("visibilitychange", () => {
         if(document.hidden) endHold(true);
+        else if(ios||android)send("beatStatus");
         if (!document.hidden && today !== now()) {
+          if(dlg.open && dlg.querySelector("[data-k=fortyUse]"))closeBox();
           today = now();
           reset();
           draw();
