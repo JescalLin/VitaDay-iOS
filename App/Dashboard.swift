@@ -9,7 +9,7 @@ struct TodayHero: View {
         let session = store.plan.workoutArrangement(on: date)
         let check = store.plan.workoutCheckIns[Plan.key(date)]
         VStack(alignment: .leading, spacing: 12) {
-            Label(session.fromCOROS ? "COROS 課表" : "運動安排", systemImage: "figure.run")
+            Label(session.fromCOROS ? "手錶課表" : "運動安排", systemImage: "figure.run")
                 .font(.subheadline.bold()).foregroundStyle(Color.vitaLime)
             Text(session.title)
                 .font(.system(.title, design: .rounded, weight: .bold))
@@ -67,7 +67,7 @@ struct TodayProgress: View {
                 tile("飲水", "\(total) mL", total, water.dailyGoal, "drop.fill", .hydrationBlue)
             }
             Button { jump(.challenge) } label: {
-                tile("星航 66", active ? "\(count) / \(tasks)" : (round == nil ? "開始" : "查看"),
+                tile("升級加成", active ? "\(count) / \(tasks)" : (round == nil ? "開始" : "查看"),
                      count, tasks, "flag.fill", .ritualGreen)
             }
             Button { jump(.medicine) } label: {

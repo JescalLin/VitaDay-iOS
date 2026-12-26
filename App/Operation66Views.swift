@@ -6,7 +6,7 @@ private struct Sky66: View {
     var body: some View {
         ZStack(alignment:.trailing) {
             LinearGradient(colors:[.vitaInk, .vitaPine, .teal],startPoint:.topLeading,endPoint:.bottomTrailing)
-            Image(systemName:["figure.run","heart.fill","figure.strengthtraining.traditional","drop.fill","bed.double.fill","medal.fill"][(day-1)/11])
+            Image(systemName:["figure.run","heart.fill","figure.strengthtraining.traditional","drop.fill","bed.double.fill","medal.fill"][min(5,max(0,(day-1)/11))])
                 .resizable().scaledToFit().padding(24).foregroundStyle(.mint.opacity(0.64))
         }.accessibilityHidden(true)
     }
@@ -18,7 +18,7 @@ private struct Banner66: View {
     let line: String
     var body: some View {
         VStack(alignment:.leading,spacing:9) {
-            Text("STAR VOYAGE   /   66").font(.caption2.bold()).tracking(1.6).foregroundStyle(Color.vitaLime)
+            Text("HEALTH BOOST   /   66").font(.caption2.bold()).tracking(1.6).foregroundStyle(Color.vitaLime)
             Text(title).font(.system(.title,design:.rounded,weight:.heavy))
             Text(line).font(.subheadline.weight(.medium)).fixedSize(horizontal:false,vertical:true)
         }
@@ -53,7 +53,7 @@ struct ChallengeCard: View {
                     let count = round.checks[day]?.count ?? 0
                     Banner66(day:day,title:"升級加成",line:"第 \(day) 天   ·   Lv. \(xp/150+1)\n" + (round.complete(day) ? "今日健康卡已解鎖  ›" : "任務 \(count)/\(round.tasks.count)   ·   進入健康階段  ›"))
                 } else {
-                    Banner66(day:1,title:"升級加成",line: round == nil ? "每天一組新任務\n點我出發  ›" : (round?.voyage == nil ? "舊紀錄已保留\n開始健康階段冒險  ›" : "回顧旅程  ›"))
+                    Banner66(day:1,title:"升級加成",line: round == nil ? "每天一組新任務\n點我開始  ›" : (round?.voyage == nil ? "舊紀錄已保留\n開始健康挑戰  ›" : "回顧挑戰  ›"))
                 }
             }.buttonStyle(.plain)
             if let round, active, round.voyage != nil, !round.complete(day),
@@ -97,18 +97,18 @@ private struct Departure66: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:15) {
-            Banner66(day:1,title:"六個健康階段",line:"66 天，66 張健康卡\n今天從規律作息出發")
+            Banner66(day:1,title:"六個健康階段",line:"66 天，66 張健康卡\n今天從規律作息開始")
             if stage == 0 {
                 Text("先找回自己的節奏").font(.title3.bold())
                 Text("每天收到一組新任務。做完一項就有 XP，全部完成就能翻開今天的健康卡。").font(.subheadline).foregroundStyle(.secondary)
                 preview
-                Button { launch() } label: { Label("直接出發",systemImage:"paperplane.fill").action66() }
+                Button { launch() } label: { Label("直接開始",systemImage:"figure.run.fill").action66() }
                 Button { stage = 1 } label: {
                     Text("用 3 個問題配對路線").font(.headline).frame(maxWidth:.infinity,minHeight:44)
                 }
             } else {
                 ProgressView(value:Double(stage),total:4).tint(Color.ritualGreen)
-                Text(["","最想改變什麼？","平常最容易卡在哪裡？","每天想走多遠？","你的專屬航線"][stage]).font(.title2.bold())
+                Text(["","最想改變什麼？","平常最容易卡在哪裡？","每天想走多遠？","你的習慣計畫"][stage]).font(.title2.bold())
                 if stage == 1 {
                     ForEach(Voyage66.Aim.allCases,id:\.self) { aim in
                         choice(aim.rawValue,aim.icon,selected:profile.aim == aim) { profile.aim = aim; stage = 2 }
@@ -124,15 +124,15 @@ private struct Departure66: View {
                 } else {
                     Text(profile.block.tip).foregroundStyle(.secondary)
                     preview
-                    Button { launch() } label: { Label("開始第 1 天",systemImage:"paperplane.fill").action66() }
+                    Button { launch() } label: { Label("開始第 1 天",systemImage:"figure.run.fill").action66() }
                 }
                 Button("上一步") { stage = max(0,stage - 1) }
             }
         }
-        .alert("封存原有挑戰並從今天出發？",isPresented:$confirm) {
+        .alert("封存原有挑戰並從今天開始？",isPresented:$confirm) {
             Button("保留原狀",role:.cancel) {}
-            Button("封存並出發") { start() }
-        } message: { Text("原本的任務、心得和打卡都能在歷次旅程查看。") }
+            Button("封存並開始") { start() }
+        } message: { Text("原本的任務、心得和打卡都能在歷次挑戰查看。") }
     }
 
     private var preview: some View {
@@ -200,14 +200,14 @@ struct ChallengeView: View {
                                 if today > 66 || r.complete(66) && today == 66 {
                                     RitualCard {
                                         VStack(alignment:.leading,spacing:8) {
-                                            Text("航程結算").font(.title2.bold())
+                                            Text("健康挑戰總結").font(.title2.bold())
                                             Text("走過 6 個階段，收下 \(r.stats(through:66).total) 張健康卡。下一趟想換一個目標嗎？")
                                         }
                                     }
                                 }
                                 history
                                 Button { setting = true } label: {
-                                    Label("選擇新航線",systemImage:"paperplane").frame(maxWidth:.infinity,minHeight:44)
+                                    Label("選擇新計畫",systemImage:"figure.run").frame(maxWidth:.infinity,minHeight:44)
                                 }
                             }
                         } else { Departure66(previous:nil,started:reset) }
@@ -225,7 +225,7 @@ struct ChallengeView: View {
         .sheet(isPresented:$setting) {
             NavigationStack {
                 ScrollView { Departure66(previous:store.plan.challenges.last,started:reset).padding(18) }
-                    .navigationTitle("新航線").navigationBarTitleDisplayMode(.inline)
+                    .navigationTitle("新計畫").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement:.cancellationAction) { Button("取消") { setting = false } } }
             }
         }
@@ -252,7 +252,7 @@ struct ChallengeView: View {
     private func cockpit(_ r:Operation66,day:Int,today:Int) -> some View {
         let stats = r.stats(through:today)
         let xp = r.xp(through:today)
-        let realm = (day-1)/11
+        let realm = min(5,max(0,(day-1)/11))
         return VStack(alignment:.leading,spacing:12) {
             Banner66(day:day,title:healthPhases[realm],line:"第 \(day) / 66 天\n" + (r.voyage?.aim.rawValue ?? "原有挑戰"))
             HStack {
@@ -357,7 +357,7 @@ struct ChallengeView: View {
                 Image(systemName:"chevron.right")
             }.padding(16).modifier(VitaSurface())
         }.buttonStyle(.plain)
-        Text("全清 +20 XP，每連續 7 天加 50 XP。漏一天會中斷連勝，旅程照常進行。取消完成會重新計算獎勵。").font(.caption).foregroundStyle(.secondary)
+        Text("全清 +20 XP，每連續 7 天加 50 XP。漏一天會中斷連勝，挑戰照常進行。取消完成會重新計算獎勵。").font(.caption).foregroundStyle(.secondary)
     }
 
     private func atlas(_ r:Operation66,today:Int) -> some View {
@@ -369,7 +369,7 @@ struct ChallengeView: View {
                 RitualCard {
                     VStack(alignment:.leading,spacing:12) {
                         HStack {
-                            Label(healthPhases[c],systemImage:Voyage66.symbols[c]).font(.headline)
+                            Label(healthPhases[c],systemImage:["bed.double.fill","lungs.fill","figure.walk","drop.fill","moon.zzz.fill","medal.fill"][c]).font(.headline)
                             Spacer()
                             Text("\(days.filter { r.complete($0) }.count) / 11").font(.caption.bold())
                         }
@@ -428,7 +428,7 @@ struct ChallengeView: View {
 
     @ViewBuilder private var history: some View {
         if store.plan.challenges.count > 1 {
-            DisclosureGroup("歷次旅程") {
+            DisclosureGroup("歷次挑戰") {
                 ForEach(Array(store.plan.challenges.dropLast().reversed())) { past in
                     DisclosureGroup("\(Plan.displayDate(past.start)) · 達標 \(past.stats(through:66).total) 天") {
                         ForEach(1...66,id:\.self) { d in
@@ -574,7 +574,7 @@ private struct StarCard66: View {
                     .overlay { RoundedRectangle(cornerRadius:28).strokeBorder(day%11 == 0 ? Color.yellow : Color.vitaLime,lineWidth:2) }
                     .rotation3DEffect(.degrees(open || reduce ? 0 : -12),axis:(x:0,y:1,z:0))
                 }.buttonStyle(.plain).sensoryFeedback(.success,trigger:open)
-                Button("回到旅程") { dismiss() }.frame(minHeight:44)
+                Button("回到挑戰") { dismiss() }.frame(minHeight:44)
             }.padding(24).padding(.top,18).frame(maxWidth:470)
         }.presentationDragIndicator(.visible)
     }
