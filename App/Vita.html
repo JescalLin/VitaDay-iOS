@@ -2583,7 +2583,10 @@
           const importKey=shoeName(x);
           if (seen.has(importKey)) continue;
           seen.add(importKey);
+          const photoURL=[x.photoURL,x.photoUrl,x.imageURL,x.imageUrl,x.photo_url,x.image_url,x.photo,x.image,x.url]
+            .find(v=>typeof v==="string" && v.trim())?.trim();
           incoming.push({name:x.name.trim(),importKey,base:km(x.base),asOf:file.asOf||"",
+            ...(photoURL?{photoURL}:{}),
             use:["E","L","M","I","R","T","G"].includes(x.use)?x.use:"通用",
             limit:Number.isFinite(x.limit) && x.limit>=1 ? x.limit : 600,
             size:x.size||"",sports:x.sports||[],start:x.start||"",end:x.end||"",retired:!!(x.retired||x.end)});
@@ -2591,41 +2594,111 @@
         importQueue=incoming;
         modal("匯入跑鞋",sub("新增 "+incoming.length+" 雙 · 略過重複 "+(file.items.length-incoming.length)+" 雙")+
           (file.asOf ? sub("里程已結算至 "+file.asOf+"，之後的活動才會累加。"):"")+
+          (incoming.some(x=>x.photoURL)?sub("確認後將從外部網址下載 "+incoming.filter(x=>x.photoURL).length+" 張圖片，請確認檔案來源可信。"):"")+
           incoming.map(x=>row(esc(x.name)+(x.retired?" · 停用":""),x.base.toFixed(2)+" km")).join("")+
           (incoming.length ? btn("確認匯入","acceptShoes","","cta"):""));
       }
       function shoeImage(photo) {
         return photo ? '<img class="shoePhoto" alt="鞋款照片" src="'+esc(photo)+'">' : "";
       }
-      async function pickPhoto(input) {
-        const file=input.files[0], f=input.form;
-        if (!file || !f) return;
-        const submit=f.querySelector(".cta"), err=f.querySelector(".err");
-        submit.disabled=true;
-        err.textContent="";
+      function photoURL(text) {
+        const url=new URL(text);
+        if (!["http:","https:"].includes(url.protocol) || url.username || url.password || url.port ||
+            !/^[a-z0-9.-]+\.[a-z0-9-]*[a-z]$/i.test(url.hostname) || /\.(local|localhost)$/i.test(url.hostname))
+          throw Error("請使用 HTTPS 圖片連結");
+        url.protocol="https:";
+        url.hash="";
+        return url.href;
+      }
+      async function resizePhoto(src) {
+        const img=new Image();
+        img.src=src;
+        await img.decode();
+        const canvas=document.createElement("canvas"), scale=Math.min(1,640/Math.max(img.width,img.height));
+        canvas.width=Math.max(1,Math.round(img.width*scale));
+        canvas.height=Math.max(1,Math.round(img.height*scale));
+        const ctx=canvas.getContext("2d");
+        ctx.fillStyle="#fff";
+        ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(img,0,0,canvas.width,canvas.height);
+        const photo=canvas.toDataURL("image/jpeg",0.78);
+        if (!photo.startsWith("data:image/jpeg;")) throw Error();
+        return photo;
+      }
+      async function downloadPhoto(text) {
+        const url=photoURL(text);
+        if (ios || android) return resizePhoto(await rpc("shoePhoto",{url}));
+        // Standalone browser preview has no native bridge.
+        const res=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer"});
+        if (!res.ok) throw Error();
+        const blob=await res.blob();
+        if (blob.size>8*1024*1024) throw Error();
+        return localPhoto(blob);
+      }
+      async function localPhoto(file) {
         const url=URL.createObjectURL(file);
-        try {
-          const img=new Image();
-          img.src=url;
-          await img.decode();
-          const canvas=document.createElement("canvas"), scale=Math.min(1,640/Math.max(img.width,img.height));
-          canvas.width=Math.max(1,Math.round(img.width*scale));
-          canvas.height=Math.max(1,Math.round(img.height*scale));
-          const ctx=canvas.getContext("2d");
-          ctx.fillStyle="#fff";
-          ctx.fillRect(0,0,canvas.width,canvas.height);
-          ctx.drawImage(img,0,0,canvas.width,canvas.height);
-          const photo=canvas.toDataURL("image/jpeg",0.78);
-          if (!photo.startsWith("data:image/jpeg;")) throw Error();
-          f.elements.photo.value=photo;
-          f.querySelector(".previewShoe").innerHTML=shoeImage(photo);
-        } catch {err.textContent="無法開啟圖片，請改用 JPG 或 PNG。";}
-        finally { URL.revokeObjectURL(url); input.value=""; submit.disabled=false; }
+        try {return await resizePhoto(url);}
+        finally {URL.revokeObjectURL(url);}
+      }
+      function pickPhoto(f,file=null) {
+        const input=f.querySelector("#shoeURL"), status=f.querySelector(".photoStatus"),
+          save=f.querySelector("button.cta"), retry=f.querySelector('[data-k="retryPhoto"]');
+        if (file) input.value="";
+        const address=input.value.trim();
+        clearTimeout(f.photoTimer);
+        const token=f.photoToken=Symbol();
+        retry.hidden=true;
+        status.textContent="";
+        save.disabled=!!(file || address);
+        if (!save.disabled) return;
+        status.textContent="正在載入圖片…";
+        f.photoTimer=setTimeout(async()=>{
+          const current=()=>f.isConnected && f.photoToken===token;
+          if (!current()) return;
+          try {
+            const photo=await (file ? localPhoto(file) : downloadPhoto(address));
+            if (!current()) return;
+            f.elements.photo.value=photo;
+            f.querySelector(".previewShoe").innerHTML=shoeImage(photo);
+            input.value="";
+            status.textContent="圖片已載入，儲存後可離線查看。";
+          } catch {
+            if (!current()) return;
+            retry.hidden=!!file;
+            status.textContent=file?"無法開啟圖片，請另選照片。":"載入失敗，請貼上可直接開啟的 HTTPS 圖片網址（8 MB 以內），或清空網址保留原圖。";
+          } finally {
+            if (current()) save.disabled=!!input.value.trim();
+          }
+        },file?0:420);
+      }
+      async function acceptShoes() {
+        const queue=importQueue;
+        if (!queue.length) return;
+        importQueue=[];
+        const photos=queue.filter(x=>x.photoURL), cache=new Map();
+        let failed=0;
+        if (photos.length) {
+          modal("匯入跑鞋",'<small id="shoeProgress" role="status"></small>'+sub("關閉可取消整批匯入。"));
+          const progress=$("#shoeProgress");
+          for (const [index,s] of photos.entries()) {
+            progress.textContent="正在載入圖片 "+(index+1)+" / "+photos.length;
+            if (!cache.has(s.photoURL)) cache.set(s.photoURL,await downloadPhoto(s.photoURL).catch(()=>""));
+            if (!progress.isConnected) return;
+            s.photo=cache.get(s.photoURL);
+            delete s.photoURL;
+            if (!s.photo) failed++;
+          }
+        }
+        for (const s of queue) S.shoe[id()]=s;
+        commit();
+        if (failed) toast("已匯入 "+queue.length+" 雙跑鞋，"+failed+" 張圖片載入失敗，可編輯鞋款補上。");
       }
       function shoeFields(r) {
         return '<div class="row shoeActions"><div class="previewShoe">'+shoeImage(r.photo)+'</div>'+
           '<label class="upload">選擇照片<input type="file" accept="image/*" id="shoePhoto"></label>'+
           btn("移除照片","clearPhoto","","ghost")+'</div><input type="hidden" name="photo" value="'+esc(r.photo)+'">'+
+          '<label>圖片網址<input id="shoeURL" type="url" placeholder="貼上 HTTPS 圖片網址，自動載入" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'+
+          '<div><small class="photoStatus" role="status"></small><button type="button" data-k="retryPhoto" hidden>重試</button></div>'+
           field("size","尺碼",r.size,"text",'placeholder="例如 US 9 或 27 cm" maxlength=30')+
           '<div class="shoeDates">'+field("start","開始使用日",r.start,"date")+field("end","停用日",r.end,"date")+'</div>'+
           sub("填入停用日後會保留歷史紀錄。")+
@@ -3623,7 +3696,9 @@
                 )
                 .join("") +
               "</div>" +
-              sub("✓ 已完成　▶ 已排影片　·　點日期看詳情") +
+              sub([w.some(checkedWorkout)?"✓ 已完成":"",
+                   w.some(d=>lessons(d).length)?"▶ 已排影片":"",
+                   "點日期看詳情"].filter(Boolean).join("　·　")) +
               lessons(today).map(x=>videoRow(x,false,today)).join(""),
           );
         const items=orderKeys().filter(k=>cards[k]&&!isHidden(k)).map(k=>
@@ -3913,7 +3988,7 @@
               tap("匯出課程 · iOS / Android", "export") +
               tap("匯入課程", "file", "course") +
               sub(
-                "VitaDay · 1.21 (24)　資料保存在本機。播放、手錶授權和同步需要網路。",
+                "VitaDay · 1.21 (25)　資料保存在本機。播放、下載圖片、手錶授權和同步需要網路。",
               ),
           )
         );
@@ -4333,10 +4408,12 @@
               ),
             );
           case "acceptShoes":
-            for (const s of importQueue) S.shoe[id()]=s;
-            importQueue=[];
-            return commit();
+            return acceptShoes();
+          case "retryPhoto":
+            return pickPhoto($("#shoeURL").form);
           case "clearPhoto":
+            $("#shoeURL").value="";
+            pickPhoto($("#shoeURL").form);
             $("#dlg [name=photo]").value="";
             $("#dlg .previewShoe").innerHTML="";
             return;
@@ -4555,6 +4632,7 @@
             if (b[t] !== "") h[t] = +b[t];
             else delete h[t];
         } else if (k === "shoe") {
+          if (f.querySelector("button.cta").disabled) throw Error("請先完成圖片載入或清空網址");
           if(!b.name.trim()) throw Error("請輸入鞋款名稱");
           if(b.end && b.start && b.end<b.start) throw Error("停用日不得早於開始使用日");
           S.shoe[v || id()] = {
@@ -4641,8 +4719,15 @@
         e.preventDefault();
         closeBox();
       });
+      dlg.addEventListener("input", (e) => {
+        if (e.target.id==="shoeURL") pickPhoto(e.target.form);
+      });
       dlg.addEventListener("change", (e) => {
-        if(e.target.id==="shoePhoto") return pickPhoto(e.target);
+        if (e.target.id==="shoePhoto" && e.target.files[0]) {
+          pickPhoto(e.target.form,e.target.files[0]);
+          e.target.value="";
+          return;
+        }
         if (e.target.closest(".pick")) updateCount();
       });
       document.addEventListener("change", (e) => {

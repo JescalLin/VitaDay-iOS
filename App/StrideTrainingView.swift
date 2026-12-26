@@ -2,6 +2,64 @@ import SwiftUI
 import WebKit
 import WidgetKit
 import UniformTypeIdentifiers
+import ImageIO
+
+// This unauthenticated image-only channel is independent of the watch API transport.
+private final class ShoeImageLoader: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil) // Check each redirect before following it.
+    }
+
+    static func load(_ address: String) async throws -> String {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 18
+        let session = URLSession(configuration: config, delegate: ShoeImageLoader(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var target = URL(string: address)
+        let limit = 8 * 1024 * 1024
+        for _ in 0...3 {
+            guard let url = target, url.scheme?.lowercased() == "https",
+                  url.user == nil, url.password == nil, (url.port ?? 443) == 443,
+                  let host = url.host?.lowercased(), host.contains("."), !host.hasSuffix(".local"),
+                  !host.hasSuffix(".localhost"), host.last?.isLetter == true,
+                  !host.contains(":") else { throw URLError(.badURL) }
+            var req = URLRequest(url: url)
+            req.setValue("image/*", forHTTPHeaderField: "Accept")
+            let (bytes, response) = try await session.bytes(for: req)
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            if [301,302,303,307,308].contains(http.statusCode),
+               let location = http.value(forHTTPHeaderField: "Location") {
+                target = URL(string: location, relativeTo: url)?.absoluteURL
+                continue
+            }
+            guard http.statusCode == 200, http.expectedContentLength <= Int64(limit) else {
+                throw URLError(.badServerResponse)
+            }
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
+                data.append(byte)
+            }
+            let options: [CFString:Any] = [kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true, kCGImageSourceThumbnailMaxPixelSize:640]
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let attrs = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString:Any],
+                  let width = attrs[kCGImagePropertyPixelWidth] as? Int,
+                  let height = attrs[kCGImagePropertyPixelHeight] as? Int,
+                  width > 0, height > 0, width <= 50000000 / height,
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+                  let png = UIImage(cgImage:thumb).pngData() else { throw URLError(.cannotDecodeContentData) }
+            return "data:image/png;base64," + png.base64EncodedString()
+        }
+        throw URLError(.httpTooManyRedirects)
+    }
+}
 
 @MainActor final class MobileBridge: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
     @Published var panel: String?
@@ -161,6 +219,14 @@ import UniformTypeIdentifiers
                 let out = try MobileVault.key(value["name"] as? String ?? "", update:value["value"] as? String)
                 script("response",[key,out])
             } catch { script("response",[key,"","無法存取鑰匙圈"]) }
+        case "shoePhoto":
+            let address = value["url"] as? String ?? ""
+            Task {
+                do {
+                    let photo = try await ShoeImageLoader.load(address)
+                    script("response",[key,photo])
+                } catch { script("response",[key,"","無法取得跑鞋圖片"]) }
+            }
         case "net":
             Task {
                 do { let r = try await MobileTransport.fetch(value); script("response",[key,r]) }
