@@ -8,6 +8,18 @@ struct BodyMeasurementsView: View {
     var body: some View {
         let records = store.plan.bodyMeasurements.sorted { $0.date > $1.date }
         List {
+            Section("報告與比較") {
+                NavigationLink {
+                    HealthReportsView()
+                } label: {
+                    VitaMenuRow(title: "健康報告", detail: "年度檢查與參考值", symbol: "heart.text.square.fill", tint: .ritualGreen)
+                }
+                NavigationLink {
+                    InBodyReportsView()
+                } label: {
+                    VitaMenuRow(title: "InBody", detail: "身體組成與量測比較", symbol: "figure.stand", tint: .vitaPurple)
+                }
+            }
             Section("最新紀錄") {
                 LabeledContent("身高", value: formatted(records.compactMap(\.heightCM).first, unit: "cm"))
                 LabeledContent("體重", value: formatted(records.compactMap(\.weightKG).first, unit: "kg"))
@@ -63,7 +75,7 @@ struct BodyMeasurementsView: View {
             }
         }
         .vitaPage()
-        .navigationTitle("身高與體重")
+        .navigationTitle("身體紀錄")
         .sheet(item: $editing) { record in
             EditBodyMeasurement(record: record)
         }

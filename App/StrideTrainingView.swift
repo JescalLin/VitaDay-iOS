@@ -44,12 +44,61 @@ import UniformTypeIdentifiers
         prefs = state["features"] as? [String:Bool] ?? [:]
         for (name,flag) in prefs { UserDefaults.standard.set(flag,forKey:"feature."+name) }
     }
+    // The preview loads the YouTube API separately. It cannot receive device data or call VitaDay.
+    private var preview: WKWebView?
+    private var previewKey = ""
+    private func dismissPreview() {
+        preview?.stopLoading()
+        preview?.removeFromSuperview()
+        preview = nil
+        previewKey = ""
+    }
+    private func readList(_ list: String, key: String) {
+        dismissPreview()
+        guard let browser, list.range(of:"^[a-zA-Z0-9_-]{12,110}$",options:.regularExpression) != nil,
+              let url = Bundle.main.url(forResource:"Playlist",withExtension:"html"),
+              let html = try? String(contentsOf:url,encoding:.utf8) else {
+            script("response",[key,"","無法開啟預覽"]); return
+        }
+        let cfg = WKWebViewConfiguration()
+        cfg.allowsInlineMediaPlayback = true
+        cfg.websiteDataStore = .nonPersistent()
+        let width = min(480,max(215,browser.bounds.width-64))
+        let height = max(202,width*9/16)
+        let box = WKWebView(frame:CGRect(x:(browser.bounds.width-width)/2,y:(browser.bounds.height-height)/2,width:width,height:height),configuration:cfg)
+        box.autoresizingMask = [.flexibleLeftMargin,.flexibleRightMargin,.flexibleTopMargin,.flexibleBottomMargin]
+        box.layer.cornerRadius = 12
+        box.clipsToBounds = true
+        preview = box
+        previewKey = key
+        browser.addSubview(box)
+        box.loadHTMLString(html.replacingOccurrences(of:"__VITA_LIST__",with:list),baseURL:URL(string:"https://com.dailyritual.personal/"))
+        Task { [weak self, weak box] in
+            for _ in 0..<36 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, let box, self.preview === box else { return }
+                if let result = try? await box.evaluateJavaScript("readPlaylist()") as? String,
+                   !result.isEmpty, result.count < 120000 {
+                    self.dismissPreview()
+                    self.script("response",[key,result]); return
+                }
+            }
+            guard let self, self.previewKey == key else { return }
+            self.dismissPreview()
+            self.script("response",[key,"","未取得播放清單"])
+        }
+    }
     func userContentController(_ userContentController: WKUserContentController, didReceive msg: WKScriptMessage) {
         guard msg.frameInfo.isMainFrame, let text = msg.body as? String,
               let value = try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? [String:Any],
               let action = value["action"] as? String else { return }
         let key = value["key"] as? String ?? ""
         switch action {
+        case "playlist": readList(value["list"] as? String ?? "",key:key)
+        case "cancelPlaylist":
+            let previous = previewKey
+            dismissPreview()
+            if !previous.isEmpty { script("response",[previous,"","已取消"]) }
         case "ready":
             var state: [String:Any] = [:]
             if FileManager.default.fileExists(atPath:filename.path) {

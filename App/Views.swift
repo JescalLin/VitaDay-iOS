@@ -545,20 +545,8 @@ struct SettingsView: View {
 #else
             if UserDefaults.standard.object(forKey:"feature.water") as? Bool != false { Section { HealthWaterShortcutLink() } }
 #endif
-            Section {
-                NavigationLink {
-                    HealthReportsView()
-                } label: {
-                    VitaMenuRow(title: "健康報告", detail: "年度檢查與參考值", symbol: "heart.text.square.fill", tint: .ritualGreen)
-                }
-                NavigationLink {
-                    InBodyReportsView()
-                } label: {
-                    VitaMenuRow(title: "InBody", detail: "身體組成與量測比較", symbol: "figure.stand", tint: .vitaPurple)
-                }
-                if UserDefaults.standard.string(forKey:"watch.brand") != "Garmin" {
-                    NavigationLink("COROS 訓練與同步") { COROSTrainingView() }
-                }
+            if UserDefaults.standard.string(forKey:"watch.brand") != "Garmin" {
+                Section { NavigationLink("COROS 訓練與同步") { COROSTrainingView() } }
             }
             Section("本機資料") {
                 NavigationLink {

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>html,body,iframe{background:#101426;border:0;margin:0;width:100%;height:100%;display:block}</style>
+</head><body><div id="preview"></div>
+<script>
+/* Run the official player only in the dedicated preview view, with no app bridge. */
+const list = '__VITA_LIST__';
+let player, ids = [], since = 0, ready = false;
+function snapshot(){
+  try{
+    const current = player.getPlaylist();
+    if(!Array.isArray(current)||!current.length) return;
+    if(current.some(x=>typeof x!=='string'||!/^[\w-]{11}$/.test(x))) return;
+    if(current.join()!==ids.join()){ids=current.slice();since=Date.now()}
+    ready=Date.now()-since>1200;
+  }catch{}
+}
+function readPlaylist(){
+  snapshot();
+  return ready?ids.join(','):'';
+}
+function onYouTubeIframeAPIReady(){
+  player = new YT.Player('preview',{
+    width:'100%',height:'100%',
+    playerVars:{origin:location.origin,playsinline:1,autoplay:0,listType:'playlist',list},
+    events:{
+      onReady:e=>{
+        snapshot();
+        if(!ids.length)e.target.cuePlaylist({listType:'playlist',list,index:0});
+      },
+      onStateChange:snapshot
+    }
+  });
+}
+</script>
+<script src="https://www.youtube.com/iframe_api"></script></body></html>

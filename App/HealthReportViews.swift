@@ -29,18 +29,6 @@ struct HealthReportsView: View {
                 Text("選擇年度後，點進分類填寫健檢結果。已填寫的年度可逐項比較。")
             }
 
-            Section("日常量測") {
-                NavigationLink {
-                    BodyMeasurementsView()
-                } label: {
-                    Label("身高與體重", systemImage: "scalemass")
-                }
-                NavigationLink {
-                    InBodyReportsView()
-                } label: {
-                    Label("InBody", systemImage: "figure.stand")
-                }
-            }
             Section("檢查分類") {
                 NavigationLink {
                     ManageHealthReportCategories(reportsKey: \Plan.healthReports)

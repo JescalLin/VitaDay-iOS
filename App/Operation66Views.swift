@@ -5,9 +5,9 @@ private struct Sky66: View {
     let day: Int
     var body: some View {
         ZStack(alignment:.trailing) {
-            LinearGradient(colors:[.vitaInk, .vitaPine, .teal],startPoint:.topLeading,endPoint:.bottomTrailing)
+            LinearGradient(colors:[.vitaInk, .vitaPine, .indigo],startPoint:.topLeading,endPoint:.bottomTrailing)
             Image(systemName:["figure.run","heart.fill","figure.strengthtraining.traditional","drop.fill","bed.double.fill","medal.fill"][min(5,max(0,(day-1)/11))])
-                .resizable().scaledToFit().padding(24).foregroundStyle(.mint.opacity(0.64))
+                .resizable().scaledToFit().padding(24).foregroundStyle(.orange.opacity(0.64))
         }.accessibilityHidden(true)
     }
 }
@@ -102,7 +102,7 @@ private struct Departure66: View {
                 Text("先找回自己的節奏").font(.title3.bold())
                 Text("每天收到一組新任務。做完一項就有 XP，全部完成就能翻開今天的健康卡。").font(.subheadline).foregroundStyle(.secondary)
                 preview
-                Button { launch() } label: { Label("直接開始",systemImage:"figure.run.fill").action66() }
+                Button { launch() } label: { Label("直接開始",systemImage:"figure.run").action66() }
                 Button { stage = 1 } label: {
                     Text("用 3 個問題配對路線").font(.headline).frame(maxWidth:.infinity,minHeight:44)
                 }
@@ -124,7 +124,7 @@ private struct Departure66: View {
                 } else {
                     Text(profile.block.tip).foregroundStyle(.secondary)
                     preview
-                    Button { launch() } label: { Label("開始第 1 天",systemImage:"figure.run.fill").action66() }
+                    Button { launch() } label: { Label("開始第 1 天",systemImage:"figure.run").action66() }
                 }
                 Button("上一步") { stage = max(0,stage - 1) }
             }
