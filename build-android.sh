@@ -21,7 +21,7 @@ cp VitaSport.png "$tmp/res/drawable-nodpi/vitasport.png"
 cp App/Vita.html "$tmp/assets/"
 "$bt/aapt2" compile --dir "$tmp/res" -o "$tmp/res.zip"
 "$bt/aapt2" link -I "$jarfile" --manifest AndroidManifest.xml -A "$tmp/assets" -o "$tmp/raw.apk" "$tmp/res.zip"
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$jarfile" -d "$tmp/classes" MainActivity.java HealthReader.java
+javac -encoding UTF-8 --release 8 -classpath "$jarfile" -d "$tmp/classes" MainActivity.java HealthReader.java
 jar cf "$tmp/classes.jar" -C "$tmp/classes" .
 "$bt/d8" --lib "$jarfile" --min-api 28 --output "$tmp/dex" "$tmp/classes.jar"
 (cd "$tmp/dex" && zip -q "$tmp/raw.apk" classes*.dex)
